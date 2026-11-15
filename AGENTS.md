@@ -2,10 +2,10 @@
 
 ## Project Overview
 
-**web3web4/.github** is the organization's shared standards repository. Nothing here runs; everything here is consumed by other repositories.
+**web3web4/.github** is the organization's shared standards repository. Nothing here runs as a service; everything here is consumed by other repositories. The one executable is the `local-llm-delegation` script, which ships inside its skill and has tests.
 
 - **engineering-standards/** - The standards themselves, the `AGENTS.md` and setup templates other repos copy, and the adoption prompts that hand setup to an agent.
-- **skills/** - Agent skills published through the [`skills` CLI](https://github.com/vercel-labs/skills): `task-plans` and `prompt-authoring-guide`. Consuming repos vendor them into `.agents/skills/`.
+- **skills/** - Agent skills published through the [`skills` CLI](https://github.com/vercel-labs/skills): `task-plans`, `prompt-authoring-guide`, and the optional `local-llm-delegation`. Consuming repos vendor them into `.agents/skills/`.
 - **prompt-library/** - Prompts for shaping an LLM's answer, to take and use as they are or edit. Coupled to nothing in this repo, which is why they sit outside `engineering-standards/`.
 - **.github/workflows/** - Reusable workflows called by consuming repos: `skills-drift.yml` and `agents-md-check.yml`.
 - **profile/README.md** - The organization profile page GitHub renders at `github.com/web3web4`.
@@ -30,6 +30,7 @@ Every file under `engineering-standards/`, `skills/`, and `.github/workflows/` i
 - **Reusable workflows are a public interface**: Consumers pin `@main`. Adding an input with a default is safe; renaming or removing one breaks their CI on the next push. Keep defaults backward compatible and say so in the commit message when they change.
 - **Template naming**: Template files keep the filename they will have at their destination, so the copy step is obvious. `AGENTS.md` is the single exception and ships as `AGENTS-template.md`, because agent tools load `AGENTS.md` by name from the nearest directory upward — a file with that name under `templates/` would silently govern any agent editing this repo.
 - **Prompts have three homes, and the difference is coupling**: `engineering-standards/adoption-prompts.md` drives an agent through this repo's templates and cannot work without them. `prompt-library/` is coupled to nothing and sits at the root for that reason. A prompt that hands one task to an agent lives in that repo's `task-plans/others/prompts/` and follows the `prompt-authoring-guide` skill. Do not mix them, and do not move one closer to another because the names rhyme.
+- **The local LLM script, its docs, and its test move together**: `skills/local-llm-delegation/scripts/ask.mjs`, its `--help` text, `skills/local-llm-delegation/SKILL.md`, `engineering-standards/local-llm.md`, and `engineering-standards/local-llm/ask.test.mjs` describe one contract: the exit codes and the variable names. Change one and check the other four. Variable names are a public interface that every member's config file uses, so add new ones and never rename or remove one. Keep `SKILL.md` at 40 lines or fewer and `--help` at 25 or fewer, because agents pay for those lines on every use. Keep the test outside `skills/`, because consumers receive everything inside a skill folder.
 - **Markdown style**: Prose is not hard-wrapped; one paragraph is one line. Text inside a fenced block that a person will copy into a chat wraps at roughly 80 characters. Dash bullets, asterisk emphasis. No Prettier — it rewrites emphasis markers and re-pads tables.
 - **No legacy context**: Documentation describes the current standard only. Do not explain what a template used to contain or how a workflow used to behave. Write for someone who arrived today.
 - **Accuracy over completeness**: Do not document a command, input, or path you have not verified exists. In a standards repo, an invented rule propagates.
@@ -72,14 +73,15 @@ Applies to everything: chat replies, standards, templates, skills, and `task-pla
 
 ## Commands
 
-This repository has no package manifest, so there is no build, test, or typecheck. Markdown lint and GitHub Actions lint are the automated gates and run in CI.
+This repository has no package manifest, so there is no build or typecheck. Markdown lint, GitHub Actions lint, and the local LLM script's tests are the automated gates and run in CI.
 
 ```sh
 npx markdownlint-cli2 "<the files you changed>"
 actionlint
+node --test engineering-standards/local-llm/ask.test.mjs
 ```
 
-Lint the Markdown files you changed, not the whole repository. `actionlint` checks every workflow in `.github/workflows/`. [`.markdownlint.jsonc`](.markdownlint.jsonc) disables the rules this repository breaks by design, with the reason recorded in the file. `profile/README.md` suppresses its intentional inline HTML and emphasis-as-heading rules locally. Never reformat `skills/` to satisfy a lint rule outside a substantive change to that skill.
+Lint the Markdown files you changed, not the whole repository. `actionlint` checks every workflow in `.github/workflows/`. The `node --test` command runs the local LLM script's tests and needs Node 18 or newer. [`.markdownlint.jsonc`](.markdownlint.jsonc) disables the rules this repository breaks by design, with the reason recorded in the file. `profile/README.md` suppresses its intentional inline HTML and emphasis-as-heading rules locally. Never reformat `skills/` to satisfy a lint rule outside a substantive change to that skill.
 
 Before finishing a change to a shipped asset, verify by hand:
 

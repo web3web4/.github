@@ -5,6 +5,7 @@ The company-wide engineering standards, the templates and shared assets a reposi
 ## Active Standards
 
 - [Environment Variables](env-loading.md) - Standard for loading environment variables in monorepos using `dotenv-cli`.
+- [Local LLM for Sub-Tasks](local-llm.md) - Standard for agents that delegate bulk and mechanical sub-tasks to the company's free local LLM: per-machine setup, two tiers, failure behaviour, and how far to trust the output.
 
 ## Templates
 
@@ -25,6 +26,7 @@ Project-agnostic agent guidance, shared across repos via the [`skills` CLI](http
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | [`task-plans`](../skills/task-plans/SKILL.md)                            | The unified process for non-trivial tasks: plan, folder lifecycle, implementation quality bar, completion.       |
 | [`prompt-authoring-guide`](../skills/prompt-authoring-guide/SKILL.md)     | How to write and review handoff prompts that instruct a fresh agent session to produce a plan.                    |
+| [`local-llm-delegation`](../skills/local-llm-delegation/SKILL.md)         | Optional. When and how an agent delegates bulk or mechanical sub-tasks to the local LLM. See [the standard](local-llm.md). |
 
 ```bash
 npx skills add web3web4/.github \
@@ -32,6 +34,8 @@ npx skills add web3web4/.github \
   --skill prompt-authoring-guide \
   --copy -a github-copilot -y
 ```
+
+`local-llm-delegation` is optional and is not in the command above. A repository that uses it adds it with `npx skills add web3web4/.github --skill local-llm-delegation --copy -a github-copilot -y`, and passes `skills: task-plans prompt-authoring-guide local-llm-delegation` to `skills-drift.yml`. The default `skills` input stays unchanged, so repositories that have not installed it keep passing.
 
 Installs to `.agents/skills/` (shared by GitHub Copilot, Codex, Cursor, Gemini CLI, Antigravity, Cline, Zed, Amp, OpenCode). Refresh with `npx skills update`. Commit `.agents/skills/` and `skills-lock.json`.
 

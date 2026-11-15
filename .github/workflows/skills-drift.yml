@@ -40,23 +40,34 @@ jobs:
           set -euo pipefail
           failed=0
 
+          # A skill is a folder: SKILL.md plus any scripts it ships. Compare all of it.
+          upstream="$(mktemp -d)"
+          git -C "$upstream" init -q
+          git -C "$upstream" remote add origin https://github.com/web3web4/.github.git
+          if ! git -C "$upstream" fetch -q --depth 1 origin "$UPSTREAM_REF"; then
+            echo "::error::Could not fetch web3web4/.github@$UPSTREAM_REF"
+            exit 1
+          fi
+          git -C "$upstream" checkout -q FETCH_HEAD
+
           for skill in $SKILLS; do
-            installed=".agents/skills/$skill/SKILL.md"
-            upstream_url="https://raw.githubusercontent.com/web3web4/.github/$UPSTREAM_REF/skills/$skill/SKILL.md"
+            installed=".agents/skills/$skill"
+            source="$upstream/skills/$skill"
 
-            if [ ! -f "$installed" ]; then
-              echo "::error file=$installed::Skill '$skill' is not installed. Run: npx skills add web3web4/.github --skill $skill --copy -a github-copilot -y"
+            if [ ! -f "$installed/SKILL.md" ]; then
+              echo "::error file=$installed/SKILL.md::Skill '$skill' is not installed. Run: npx skills add web3web4/.github --skill $skill --copy -a github-copilot -y"
               failed=1
               continue
             fi
 
-            if ! curl -fsSL "$upstream_url" -o /tmp/upstream.md; then
-              echo "::error::Could not fetch upstream skill '$skill' from $upstream_url"
+            if [ ! -d "$source" ]; then
+              echo "::error::Skill '$skill' does not exist upstream in web3web4/.github@$UPSTREAM_REF"
               failed=1
               continue
             fi
 
-            if diff -u /tmp/upstream.md "$installed" > /tmp/skill.diff; then
+            # The installer skips these names, so they are not drift.
+            if diff -ru -x metadata.json -x .git -x __pycache__ "$source" "$installed" > /tmp/skill.diff; then
               echo "OK  $skill"
             else
               echo "::error file=$installed::Skill '$skill' differs from upstream web3web4/.github@$UPSTREAM_REF."
