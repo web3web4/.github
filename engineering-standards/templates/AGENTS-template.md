@@ -102,7 +102,8 @@ For scoped work, narrow the run: `pnpm --filter @[org]/[package] typecheck build
 
 ## Git
 
-- **No git write ops without explicit per-operation approval**: `git commit`, `git push`, branch deletion, force-push, and amend each require their own explicit approval — even mid-workflow. Read-only git commands are fine.
+- **Git management**: The user manages Git. Do not stage, unstage, commit, amend, stash, push, or switch branches unless the user asks for that specific operation. But read-only commands (`git status`, `git diff`, `git log`, `git show`) are always fine.
+- **Staged files**: When the user has staged files, keep your later edits to them unstaged. This lets the user review your edits as a diff against the staged changes.
 - **Diff review** against the base branch: `git diff main...HEAD -- . ':!pnpm-lock.yaml'` <!-- Set the real base branch and exclude this project's lockfile and generated files. -->
 - **Branch**: `type/issue-number-description` — e.g. `feat/42-wallet-siwe-binding`, `fix/87-auth-redirect`
 - **Commit and PR title**: `type(scope): description` — e.g. `chore(agents): reorganize instruction files`
