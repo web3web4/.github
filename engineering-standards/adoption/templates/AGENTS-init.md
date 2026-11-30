@@ -6,18 +6,7 @@
 
 ## Preferred Stack
 
-Use `pnpm` as the package manager for all projects. The default tech stack is:
-
-- **Framework**: Next.js (App Router) with Tailwind CSS
-- **Monorepo**: pnpm workspaces + Turborepo
-- **Backend & Auth**: Supabase
-- **Smart Contracts** (when needed): Hardhat
-- **Deployment**: Vercel
-- **Testing**: Vitest
-- **Linting**: ESLint (shared config)
-- **Validation**: Zod
-
-Deviate only when the project has a specific reason to.
+The default stack lives in [the preferred-stack convention](https://github.com/web3web4/.github/blob/main/engineering-standards/conventions/preferred-stack.md).
 
 ---
 
@@ -26,7 +15,7 @@ Deviate only when the project has a specific reason to.
 If this project is **not a software development repo** (e.g., documentation, research, regulatory submissions):
 
 - Set `## Project Type` in `AGENTS.md` to the appropriate value.
-- **Skip** _Set up agents-instructions/_, _Install dotenv-cli_, and the quality-gate items in the Checklist. Or replace them with an equivalent/similar step, if applicable.
+- **Skip** _Set up agents-instructions/_, _Apply the conventions_, and the quality-gate items in the Checklist. Or replace them with an equivalent/similar step, if applicable. A non-development project skips the conventions that name software tools.
 - **Keep**: `AGENTS.md`, the shared skills, the CI checks, and the `task-plans/` scaffold. Set the categories in `AGENTS.md` to `drafting`/`revisions`/`analysis`, or names that fit this project's actual recurring work better (e.g. `planning`/`comms`/`analysis` for an event-organizing project).
 - **Delete** `agents-instructions/architecture-reference.md` — or replace it with the equivalent file for this project. If nothing is left, delete the `agents-instructions/` folder.
 - The implementation quality bar in the `task-plans` skill is written for code. Replace it for this project by putting the rules that actually apply — sourcing, accuracy, review — under `Development Rules` in `AGENTS.md`.
@@ -74,7 +63,7 @@ No need to add `.gitkeep`. Adjust the category names if this project uses a diff
 
 ## 3. Fill in AGENTS.md
 
-Copy `templates/AGENTS-template.md` to the repo root as `AGENTS.md`. It ships under a different name only so that it does not act as an instruction file inside the standards repo — the copy in your repo must be named `AGENTS.md`.
+Copy `adoption/templates/AGENTS-template.md` to the repo root as `AGENTS.md`. It ships under a different name only so that it does not act as an instruction file inside the standards repo — the copy in your repo must be named `AGENTS.md`.
 
 Then replace the `...` placeholders with your project's actual info:
 
@@ -92,7 +81,7 @@ Remove the `> **Setup guide:**` line from the top of `AGENTS.md` when done.
 
 Copy the `agents-instructions/` folder from the templates into your repo root. Then fill in:
 
-- **`architecture-reference.md`**: List your actual tech stack, standard engineering patterns (copy from [org standards](https://github.com/web3web4/.github/blob/main/engineering-standards/)), and key architectural decisions. One line per constraint. Format: `**Topic**: Constraint.`
+- **`architecture-reference.md`**: List your actual tech stack, standard engineering patterns (copy one line per pattern from [the conventions](https://github.com/web3web4/.github/tree/main/engineering-standards/conventions)), and key architectural decisions. One line per constraint. Format: `**Topic**: Constraint.`
 
   Examples to inspire:
 
@@ -156,17 +145,15 @@ Both checks take inputs. Override them only when the project legitimately differ
       verifyScripts: true # set false for non-pnpm or non-development repos
 ```
 
-## 6. Install dotenv-cli
+## 6. Apply the conventions
 
-```bash
-pnpm add -wD dotenv-cli
-```
+Apply each file in [`conventions/`](https://github.com/web3web4/.github/tree/main/engineering-standards/conventions) that fits this project. Each one is a short rule with copy-paste steps.
 
-Adjust the relative path (`../../`) based on app depth. See [env-loading standard](https://github.com/web3web4/.github/blob/main/engineering-standards/env-loading.md).
+- **Env loading** ([conventions/env-loading.md](https://github.com/web3web4/.github/blob/main/engineering-standards/conventions/env-loading.md)): install with `pnpm add -wD dotenv-cli`, then point each app script at the workspace-root `.env.local`.
 
 ## 7. Optional: README.md hints
 
-[`templates/README.md`](README.md) has a short list of non-exclusive, optional sections (a pointer to `AGENTS.md`, a status badge, a quick-start link) worth adding to this project's existing `README.md` for human readers. Copy only what fits — it is not a drop-in replacement.
+[`adoption/templates/README.md`](README.md) has a short list of non-exclusive, optional sections (a pointer to `AGENTS.md`, a status badge, a quick-start link) worth adding to this project's existing `README.md` for human readers. Copy only what fits — it is not a drop-in replacement.
 
 ## Checklist
 
@@ -179,8 +166,8 @@ In order. The first two unblock every step after them.
 - [ ] _(dev only)_ Copied and filled in `agents-instructions/architecture-reference.md` (Tech Stack, Patterns, Arch Decisions)
 - [ ] Added `.github/workflows/standards.yml` with `skills-drift`, `agents-md`, and `actionlint` jobs. And deleted, if previously existed, `skills-drift.yml` and `agents-md.yml`.
 - [ ] _(Claude Code projects)_ Pointed `CLAUDE.md` at the `.agents/skills/` paths
-- [ ] _(dev only)_ Installed `dotenv-cli` and updated app scripts
-- [ ] _(optional)_ Applied relevant `templates/README.md` hints to this project's README.md
+- [ ] _(dev only)_ Applied each convention in `conventions/` that fits this project
+- [ ] _(optional)_ Applied relevant `adoption/templates/README.md` hints to this project's README.md
 - [ ] _(non-dev)_ Never created `agents-instructions/` for a from-scratch repo, or deleted/replaced it if a prior dev-oriented setup had added it; rewrote `Development Rules` for this project's kind of work
 - [ ] Removed the "Setup guide" line from the top of AGENTS.md
 - [ ] Deleted this file (the copy you made in the target repo's root, per the note at the top)

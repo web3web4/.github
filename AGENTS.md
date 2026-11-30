@@ -4,7 +4,7 @@
 
 **web3web4/.github** is the organization's shared standards repository. Nothing here runs as a service; everything here is consumed by other repositories. The one executable is the `local-llm-delegation` script, which ships inside its skill and has tests.
 
-- **engineering-standards/** - The standards themselves, the `AGENTS.md` and setup templates other repos copy, and the adoption prompts that hand setup to an agent.
+- **engineering-standards/** - The standards themselves. `adoption/` holds the prompts and the `AGENTS.md` and setup templates other repos copy, `conventions/` holds the one-rule conventions, and a standard with setup steps, scripts, or tests of its own gets its own folder (`local-llm/`).
 - **skills/** - Agent skills published through the [`skills` CLI](https://github.com/vercel-labs/skills): `task-plans`, `prompt-authoring-guide`, and the optional `local-llm-delegation`. Consuming repos vendor them into `.agents/skills/`.
 - **prompt-library/** - Prompts for shaping an LLM's answer, to take and use as they are or edit. Coupled to nothing in this repo, which is why they sit outside `engineering-standards/`.
 - **.github/workflows/** - Reusable workflows called by consuming repos: `skills-drift.yml` and `agents-md-check.yml`.
@@ -25,12 +25,17 @@ Every file under `engineering-standards/`, `skills/`, and `.github/workflows/` i
 
 - **Skills carry no project-specific content**: A skill defines a process; the consuming project defines the details. Never name a repository, stack, command, or file path that only exists in one project. Anything that legitimately varies per project belongs in that project's `AGENTS.md` under `Development Rules`, `Commands`, or `Git`.
 - **Skill edits cause drift downstream**: `skills-drift.yml` compares a consumer's vendored copy byte-for-byte against this repo. Cosmetic edits to `skills/` — reflowing a line, fixing whitespace — fail CI in every consumer until they update. Change a skill for substance, not for tidiness.
-- **The template and its checker move together**: `agents-md-check.yml` greps `AGENTS.md` for literal placeholder strings and required section headings shipped by `templates/AGENTS-template.md`. Renaming a section or rewording a placeholder in the template without updating the workflow lets unfilled repos pass, and renaming one in the workflow without the template fails healthy repos. Change both, in the same commit.
-- **The adoption path is three files, not one**: `templates/AGENTS-template.md`, `templates/AGENTS-init.md`, and `adoption-prompts.md` describe the same procedure to three audiences. A change to any one of them needs the other two checked.
+- **The template and its checker move together**: `agents-md-check.yml` greps `AGENTS.md` for literal placeholder strings and required section headings shipped by `adoption/templates/AGENTS-template.md`. Renaming a section or rewording a placeholder in the template without updating the workflow lets unfilled repos pass, and renaming one in the workflow without the template fails healthy repos. Change both, in the same commit.
+- **The adoption path is three files, not one**: `adoption/templates/AGENTS-template.md`, `adoption/templates/AGENTS-init.md`, and `adoption/prompts.md` describe the same procedure to three audiences. A change to any one of them needs the other two checked.
 - **Reusable workflows are a public interface**: Consumers pin `@main`. Adding an input with a default is safe; renaming or removing one breaks their CI on the next push. Keep defaults backward compatible and say so in the commit message when they change.
-- **Template naming**: Template files keep the filename they will have at their destination, so the copy step is obvious. `AGENTS.md` is the single exception and ships as `AGENTS-template.md`, because agent tools load `AGENTS.md` by name from the nearest directory upward — a file with that name under `templates/` would silently govern any agent editing this repo.
-- **Prompts have three homes, and the difference is coupling**: `engineering-standards/adoption-prompts.md` drives an agent through this repo's templates and cannot work without them. `prompt-library/` is coupled to nothing and sits at the root for that reason. A prompt that hands one task to an agent lives in that repo's `task-plans/others/prompts/` and follows the `prompt-authoring-guide` skill. Do not mix them, and do not move one closer to another because the names rhyme.
-- **The local LLM script, its docs, and its test move together**: `skills/local-llm-delegation/scripts/ask.mjs`, its `--help` text, `skills/local-llm-delegation/SKILL.md`, `engineering-standards/local-llm.md`, and `engineering-standards/local-llm/ask.test.mjs` describe one contract: the exit codes and the variable names. Change one and check the other four. Variable names are a public interface that every member's config file uses, so add new ones and never rename or remove one. Keep `SKILL.md` at 40 lines or fewer and `--help` at 25 or fewer, because agents pay for those lines on every use. Keep the test outside `skills/`, because consumers receive everything inside a skill folder.
+- **Template naming**: Template files keep the filename they will have at their destination, so the copy step is obvious. `AGENTS.md` is the single exception and ships as `AGENTS-template.md`, because agent tools load `AGENTS.md` by name from the nearest directory upward — a file with that name under `adoption/templates/` would silently govern any agent editing this repo.
+- **Prompts have three homes, and the difference is coupling**: `engineering-standards/adoption/prompts.md` drives an agent through this repo's templates and cannot work without them. `prompt-library/` is coupled to nothing and sits at the root for that reason. A prompt that hands one task to an agent lives in that repo's `task-plans/others/prompts/` and follows the `prompt-authoring-guide` skill. Do not mix them, and do not move one closer to another because the names rhyme.
+- **The local LLM script, its docs, and its test move together**: `skills/local-llm-delegation/scripts/ask.mjs`, its `--help` text, `skills/local-llm-delegation/SKILL.md`, `engineering-standards/local-llm/README.md`, and `engineering-standards/local-llm/ask.test.mjs` describe one contract: the exit codes and the variable names. Change one and check the other four. Variable names are a public interface that every member's config file uses, so add new ones and never rename or remove one. Keep `SKILL.md` at 40 lines or fewer and `--help` at 25 or fewer, because agents pay for those lines on every use. Keep the test outside `skills/`, because consumers receive everything inside a skill folder.
+- **Where a new standard goes**:
+  - A small rule (one tool or one decision) is one file in `engineering-standards/conventions/`, about 60 lines or fewer, in a fixed shape: a one-sentence rule, `## Why?` naming the failure it prevents, `## Implementation` with copy-paste steps.
+  - A standard with its own setup, scripts, or tests is a folder named for it at the top level of `engineering-standards/`, with a `README.md` and its assets beside it.
+  - Adoption material (prompts, templates) lives in `engineering-standards/adoption/`.
+  - A new convention also needs one line in `adoption/templates/agents-instructions/architecture-reference.md`, one bullet in `adoption/templates/AGENTS-init.md` step 6, and one entry in the `engineering-standards/README.md` index.
 - **Markdown style**: Prose is not hard-wrapped; one paragraph is one line. Text inside a fenced block that a person will copy into a chat wraps at roughly 80 characters. Dash bullets, asterisk emphasis. No Prettier — it rewrites emphasis markers and re-pads tables.
 - **No legacy context**: Documentation describes the current standard only. Do not explain what a template used to contain or how a workflow used to behave. Write for someone who arrived today.
 - **Accuracy over completeness**: Do not document a command, input, or path you have not verified exists. In a standards repo, an invented rule propagates.
@@ -38,7 +43,7 @@ Every file under `engineering-standards/`, `skills/`, and `.github/workflows/` i
 ### Non-negotiables
 
 - Never edit a file under `skills/` to fix formatting alone. It breaks `skills-drift` for every consumer.
-- Never change a placeholder string or required section in `templates/AGENTS-template.md` without making the matching change in `.github/workflows/agents-md-check.yml`.
+- Never change a placeholder string or required section in `adoption/templates/AGENTS-template.md` without making the matching change in `.github/workflows/agents-md-check.yml`.
 - Never remove or rename a `workflow_call` input in a reusable workflow without a stated migration.
 - Never perform a git write operation without explicit, per-operation approval.
 
@@ -87,7 +92,7 @@ Before finishing a change to a shipped asset, verify by hand:
 
 - Every relative link in a file you touched resolves.
 - No file still references a path you renamed: `grep -rn "<old path>" --include='*.md' --include='*.yml' .`
-- A change to `templates/AGENTS-template.md` is reflected in `.github/workflows/agents-md-check.yml`, `templates/AGENTS-init.md`, and `engineering-standards/adoption-prompts.md`.
+- A change to `adoption/templates/AGENTS-template.md` is reflected in `.github/workflows/agents-md-check.yml`, `adoption/templates/AGENTS-init.md`, and `engineering-standards/adoption/prompts.md`.
 
 ## Git
 

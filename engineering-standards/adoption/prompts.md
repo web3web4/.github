@@ -2,7 +2,9 @@
 
 Copy-paste prompts for handing standards adoption to an LLM agent. Three situations, three prompts. Pick one, attach the listed files, paste into a **fresh** agent session.
 
-These prompts deliberately do **not** restate the setup procedure. [`templates/AGENTS-init.md`](templates/AGENTS-init.md) is the procedure; the prompts only tell the agent to follow it and add the constraints an agent will otherwise get wrong.
+Every path in this file is relative to `engineering-standards/`.
+
+These prompts deliberately do **not** restate the setup procedure. [`adoption/templates/AGENTS-init.md`](templates/AGENTS-init.md) is the procedure; the prompts only tell the agent to follow it and add the constraints an agent will otherwise get wrong.
 
 ## How to use
 
@@ -31,12 +33,12 @@ From a terminal, with the target repo's window already open, `code --add ~/repos
 
 Use when the repo has no `AGENTS.md`, or only the unfilled template.
 
-**Attach:** `templates/AGENTS-init.md`, `templates/AGENTS-template.md`, `templates/agents-instructions/architecture-reference.md`, `templates/agents-instructions/README.md`, `templates/README.md`, `env-loading.md`
+**Attach:** `adoption/templates/AGENTS-init.md`, `adoption/templates/AGENTS-template.md`, `adoption/templates/agents-instructions/architecture-reference.md`, `adoption/templates/agents-instructions/README.md`, `adoption/templates/README.md`, and the `conventions/` folder
 
 ```text
 Set this repository up against the web3web4 engineering standards.
 
-The attached templates/AGENTS-init.md is the authoritative procedure. Start by copying
+The attached adoption/templates/AGENTS-init.md is the authoritative procedure. Start by copying
 it into this repo's root, per its own instructions at the top of the file, then follow
 it in order, from step 1 to the end, and finish by working its Checklist. Do not improvise
 around it and do not reorder it — steps 1 and 2 exist first for a reason stated in the
@@ -69,7 +71,7 @@ Use when the repo already has working conventions. The risk here is an agent fla
 ```text
 Retrofit the web3web4 engineering standards onto this existing repository.
 
-The attached templates/AGENTS-init.md describes the target end state. It is written for
+The attached adoption/templates/AGENTS-init.md describes the target end state. It is written for
 greenfield repos, so adapt it — do not run it top-down over working conventions.
 
 Phase 1, read-only. Produce a gap table: for each AGENTS-init step and Checklist item,
@@ -127,7 +129,7 @@ Propose the edits and wait for my approval before applying them.
 
 - **Never edit `.agents/skills/`.** The prompts say it because agents do it anyway. `skills-drift.yml` catches it in CI.
 - **One session per repo.** These prompts assume the agent's working directory is the target repo.
-- **Where prompts live.** These three live here because they cannot work anywhere else — they drive the templates in the next folder. A one-off task handoff prompt for a single repo belongs in that repo's `task-plans/others/prompts/`; see the `prompt-authoring-guide` skill. A prompt that shapes an answer and depends on nothing goes in the [prompt library](../prompt-library/) at the repo root.
+- **Where prompts live.** These three live here because they cannot work anywhere else — they drive the templates in the same folder. A one-off task handoff prompt for a single repo belongs in that repo's `task-plans/others/prompts/`; see the `prompt-authoring-guide` skill. A prompt that shapes an answer and depends on nothing goes in the [prompt library](../../prompt-library/) at the repo root.
 
 For a slash command available in any workspace, including repos that have no standards files yet, save prompt 1 as `adopt-standards.prompt.md` in your editor's user prompts folder:
 

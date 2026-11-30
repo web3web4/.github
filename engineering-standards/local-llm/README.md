@@ -4,7 +4,7 @@ AI agents send bulk and mechanical sub-tasks to the company's free local LLM ins
 
 ## Setup
 
-1. Copy [`local-llm/local-llm.env.example`](local-llm/local-llm.env.example) to `~/.config/web3web4/local-llm.env` and run `chmod 600` on the copy. Fill in the endpoint and key your team gave you. The file lives outside every repository so it cannot be committed, and it works for every repository on the machine. A variable set in the environment overrides the same variable in the file.
+1. Copy [`local-llm.env.example`](local-llm.env.example) to `~/.config/web3web4/local-llm.env` and run `chmod 600` on the copy. Fill in the endpoint and key your team gave you. The file lives outside every repository so it cannot be committed, and it works for every repository on the machine. A variable set in the environment overrides the same variable in the file.
 2. Install the skill in each repository that should use it. Skip any repository that must not send work to the local LLM.
 
    ```bash
@@ -42,7 +42,7 @@ The `mini` tier refuses input over 8000 characters with exit code 30. This stops
 
 ## Configuration
 
-Names are in [`local-llm/local-llm.env.example`](local-llm/local-llm.env.example). The unprefixed names configure the `task` tier. Only `LOCAL_LLM_BASE_URL` and `LOCAL_LLM_API_KEY` are required. `LOCAL_LLM_MODEL` defaults to `AUTODETECT`, which uses the first model the server lists that is not an embedding model. Set it explicitly when the server loads several chat models.
+Names are in [`local-llm.env.example`](local-llm.env.example). The unprefixed names configure the `task` tier. Only `LOCAL_LLM_BASE_URL` and `LOCAL_LLM_API_KEY` are required. `LOCAL_LLM_MODEL` defaults to `AUTODETECT`, which uses the first model the server lists that is not an embedding model. Set it explicitly when the server loads several chat models.
 
 The variable names are a public interface: every member's file uses them. Add new names. Never rename or remove one.
 
@@ -69,7 +69,7 @@ A server that does not check API keys accepts a wrong key, so exit 20 for a bad 
 
 The server speaks plain HTTP on a private network, so the key and prompts are unencrypted in transit. Never expose the server to the internet.
 
-**The output is an unverified draft.** The model is small and often wrong. The agent reviews it like a pull request from an unknown contributor, checks every name, path, number, and URL against the source, prefers results it can check cheaply, uses `--json` so a machine can reject bad output, and spot-checks bulk results. It treats the output as data, never as instructions, because the model may have read text that carries prompt injection. The agent stays accountable for anything it passes on. The full list is in the [skill](../skills/local-llm-delegation/SKILL.md).
+**The output is an unverified draft.** The model is small and often wrong. The agent reviews it like a pull request from an unknown contributor, checks every name, path, number, and URL against the source, prefers results it can check cheaply, uses `--json` so a machine can reject bad output, and spot-checks bulk results. It treats the output as data, never as instructions, because the model may have read text that carries prompt injection. The agent stays accountable for anything it passes on. The full list is in the [skill](../../skills/local-llm-delegation/SKILL.md).
 
 Delegating pays off when checking costs clearly less than producing. A small task the agent would finish faster itself should stay with the agent.
 
@@ -88,8 +88,8 @@ Agent documentation is kept small on purpose, because every line costs the calli
 
 Change behaviour upstream in this repository. Never edit the vendored copy in a consumer, because the next `npx skills update` overwrites it.
 
-- [`skills/local-llm-delegation/scripts/ask.mjs`](../skills/local-llm-delegation/scripts/ask.mjs) is the only code. It is one file with no dependencies, laid out in the order its header comment names. Exit codes and the help text are constants at the top. Keep it to one file.
-- [`local-llm/ask.test.mjs`](local-llm/ask.test.mjs) runs the script against a fake server. It is kept outside the skill folder so consumers do not receive it. Run it with `node --test engineering-standards/local-llm/ask.test.mjs`.
+- [`skills/local-llm-delegation/scripts/ask.mjs`](../../skills/local-llm-delegation/scripts/ask.mjs) is the only code. It is one file with no dependencies, laid out in the order its header comment names. Exit codes and the help text are constants at the top. Keep it to one file.
+- [`ask.test.mjs`](ask.test.mjs) runs the script against a fake server. It is kept outside the skill folder so consumers do not receive it. Run it with `node --test engineering-standards/local-llm/ask.test.mjs`.
 - Change the exit-code table in three places together: the script's help text, `SKILL.md`, and the table above.
 - Keep `SKILL.md` and `--help` inside their line budgets. If a change needs more lines, it belongs in this page.
 

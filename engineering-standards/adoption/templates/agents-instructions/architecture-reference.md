@@ -4,6 +4,8 @@
 
 ## Tech Stack
 
+Defaults: [preferred-stack](https://github.com/web3web4/.github/blob/main/engineering-standards/conventions/preferred-stack.md).
+
 - **Framework**: ...
 - **Backend**: ...
 - **Language**: TypeScript (strict)
@@ -16,7 +18,7 @@
 
 ## Standard Engineering Patterns
 
-- **Env Variables**: Handled via `dotenv-cli` at the workspace root. Do NOT use framework-specific env loaders. See [env-loading standard](https://github.com/web3web4/.github/blob/main/engineering-standards/env-loading.md).
+- **Env Variables**: Handled via `dotenv-cli` at the workspace root. Do NOT use framework-specific env loaders. See [env-loading](https://github.com/web3web4/.github/blob/main/engineering-standards/conventions/env-loading.md).
 
 ## Key Architectural Decisions
 

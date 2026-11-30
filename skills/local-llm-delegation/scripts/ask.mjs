@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Asks the company's free local LLM. Node 18+, no dependencies.
 // Layout: constants, parseArgs, loadConfig, resolveTier, callServer, main.
-// Behaviour is documented in engineering-standards/local-llm.md (web3web4/.github).
+// Behaviour is documented in engineering-standards/local-llm/ (web3web4/.github).
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -38,7 +38,7 @@ Exit codes:
   30  request cannot be served (too large, truncated, rejected, bad JSON, bad file or flag):
       shrink or split the input, or change tier. Do not ask the user.
 
-Run calls one at a time. Setup (for humans): engineering-standards/local-llm.md in web3web4/.github`;
+Run calls one at a time. Setup (for humans): engineering-standards/local-llm/ in web3web4/.github`;
 
 class Fail extends Error {
   constructor(code, message) {
