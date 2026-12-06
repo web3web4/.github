@@ -2,9 +2,9 @@
 // The script runs as a child process against fake servers. Not shipped to consumers.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -45,7 +45,7 @@ function run(args, env = {}, { configFile, stdin } = {}) {
     writeFileSync(join(dir, "web3web4", "local-llm.env"), configFile);
   }
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], { env: { PATH: process.env.PATH, XDG_CONFIG_HOME: dir, ...env } });
+    const child = spawn(process.execPath, [SCRIPT, ...args], { env: { PATH: process.env.PATH, XDG_CONFIG_HOME: dir, TMPDIR: dir, ...env } });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (c) => (stdout += c));
@@ -63,7 +63,8 @@ async function start(options) {
 }
 after(() => servers.forEach((s) => s.close()));
 
-const baseEnv = (s) => ({ LOCAL_LLM_BASE_URL: s.url, LOCAL_LLM_API_KEY: KEY });
+const baseEnv = (s) => ({ LOCAL_LLM_STANDARD_BASE_URL: s.url, LOCAL_LLM_STANDARD_API_KEY: KEY });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("prints the answer, skips embedding models, sends the key", async () => {
   const s = await start();
@@ -107,53 +108,53 @@ test("not configured exits 20 and tells the caller to stop", async () => {
 test("unreachable server exits 20", async () => {
   const closed = await start();
   closed.server.close();
-  const r = await run(["q"], { LOCAL_LLM_BASE_URL: closed.url, LOCAL_LLM_API_KEY: KEY });
+  const r = await run(["q"], { LOCAL_LLM_STANDARD_BASE_URL: closed.url, LOCAL_LLM_STANDARD_API_KEY: KEY });
   assert.equal(r.code, 20);
   assert.match(r.stderr, /ECONNREFUSED/);
 });
 
 test("wrong key exits 20", async () => {
   const s = await start();
-  const r = await run(["q"], { LOCAL_LLM_BASE_URL: s.url, LOCAL_LLM_API_KEY: "wrong" });
+  const r = await run(["q"], { LOCAL_LLM_STANDARD_BASE_URL: s.url, LOCAL_LLM_STANDARD_API_KEY: "wrong" });
   assert.equal(r.code, 20);
   assert.match(r.stderr, /rejected the API key/);
 });
 
 test("environment overrides the config file", async () => {
   const s = await start();
-  const configFile = `LOCAL_LLM_BASE_URL=${s.url}\nLOCAL_LLM_API_KEY=file-key\n`;
+  const configFile = `LOCAL_LLM_STANDARD_BASE_URL=${s.url}\nLOCAL_LLM_STANDARD_API_KEY=file-key\n`;
   assert.equal((await run(["q"], {}, { configFile })).code, 20);
-  assert.equal((await run(["q"], { LOCAL_LLM_API_KEY: KEY }, { configFile })).code, 0);
+  assert.equal((await run(["q"], { LOCAL_LLM_STANDARD_API_KEY: KEY }, { configFile })).code, 0);
 });
 
-test("mini uses the task endpoint and MINI_MODEL when no mini endpoint is set", async () => {
+test("quick uses the standard endpoint and QUICK_MODEL when no quick endpoint is set", async () => {
   const s = await start();
-  const r = await run(["--tier", "mini", "q"], { ...baseEnv(s), LOCAL_LLM_MINI_MODEL: "small" });
+  const r = await run(["--tier", "quick", "q"], { ...baseEnv(s), LOCAL_LLM_QUICK_MODEL: "small" });
   assert.equal(r.code, 0);
   assert.equal(s.seen.find((q) => q.url.endsWith("/chat/completions")).body.model, "small");
 });
 
-test("a separate mini endpoint gets its own key, never the task key", async () => {
-  const task = await start();
-  const mini = await start({ key: "mini-key" });
-  const env = { ...baseEnv(task), LOCAL_LLM_MINI_BASE_URL: mini.url, LOCAL_LLM_MINI_API_KEY: "mini-key" };
-  assert.equal((await run(["--tier", "mini", "q"], env)).code, 0);
-  assert.equal(task.seen.length, 0);
-  assert.ok(mini.seen.every((q) => q.auth === "Bearer mini-key"));
-  const noKey = await run(["--tier", "mini", "q"], { ...env, LOCAL_LLM_MINI_API_KEY: "" });
+test("a separate quick endpoint gets its own key, never the standard key", async () => {
+  const standard = await start();
+  const quick = await start({ key: "quick-key" });
+  const env = { ...baseEnv(standard), LOCAL_LLM_QUICK_BASE_URL: quick.url, LOCAL_LLM_QUICK_API_KEY: "quick-key" };
+  assert.equal((await run(["--tier", "quick", "q"], env)).code, 0);
+  assert.equal(standard.seen.length, 0);
+  assert.ok(quick.seen.every((q) => q.auth === "Bearer quick-key"));
+  const noKey = await run(["--tier", "quick", "q"], { ...env, LOCAL_LLM_QUICK_API_KEY: "" });
   assert.equal(noKey.code, 20);
-  assert.equal(mini.seen.filter((q) => q.auth === `Bearer ${KEY}`).length, 0);
+  assert.equal(quick.seen.filter((q) => q.auth === `Bearer ${KEY}`).length, 0);
 });
 
-test("task never falls back to a mini-only config", async () => {
-  const mini = await start();
-  const r = await run(["q"], { LOCAL_LLM_MINI_BASE_URL: mini.url, LOCAL_LLM_MINI_API_KEY: KEY });
+test("standard never falls back to a quick-only config", async () => {
+  const quick = await start();
+  const r = await run(["q"], { LOCAL_LLM_QUICK_BASE_URL: quick.url, LOCAL_LLM_QUICK_API_KEY: KEY });
   assert.equal(r.code, 20);
 });
 
-test("oversized mini input exits 30 before any chat request", async () => {
+test("oversized quick input exits 30 before any chat request", async () => {
   const s = await start();
-  const r = await run(["--tier", "mini", "x".repeat(9000)], baseEnv(s));
+  const r = await run(["--tier", "quick", "x".repeat(9000)], baseEnv(s));
   assert.equal(r.code, 30);
   assert.ok(!s.seen.some((q) => q.url.endsWith("/chat/completions")));
 });
@@ -200,8 +201,8 @@ test("--check reports tiers and never prints the key", async () => {
   const s = await start();
   const r = await run(["--check"], baseEnv(s));
   assert.equal(r.code, 0);
-  assert.match(r.stdout, /task: ok .*model=chat-model/);
-  assert.match(r.stdout, /mini: ok uses the task endpoint/);
+  assert.match(r.stdout, /standard: ok .*model=chat-model/);
+  assert.match(r.stdout, /quick: ok uses the standard endpoint/);
   assert.ok(!r.stdout.includes(KEY));
 });
 
@@ -209,4 +210,108 @@ test("--help fits the 25-line budget", async () => {
   const r = await run(["--help"]);
   assert.equal(r.code, 0);
   assert.ok(r.stdout.split("\n").length <= 25, `help is ${r.stdout.split("\n").length} lines`);
+});
+
+// A server that holds each chat request open and records the highest number held at once.
+async function slowServer() {
+  const state = { active: 0, peak: 0 };
+  const s = await start({
+    reply: async (send) => {
+      state.peak = Math.max(state.peak, ++state.active);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      state.active--;
+      send(200, answer("ok"));
+    },
+  });
+  return { ...s, state };
+}
+
+const slotDir = (tmp) => join(tmp, `web3web4-local-llm-${userInfo().username}`);
+
+test("calls run one at a time by default", async () => {
+  const s = await slowServer();
+  const tmp = mkdtempSync(join(tmpdir(), "ask-slots-"));
+  const results = await Promise.all([1, 2, 3].map(() => run(["q"], { ...baseEnv(s), TMPDIR: tmp })));
+  assert.ok(results.every((r) => r.code === 0));
+  assert.equal(s.state.peak, 1);
+});
+
+test("LOCAL_LLM_STANDARD_MAX_PARALLEL allows that many calls at once", async () => {
+  const s = await slowServer();
+  const tmp = mkdtempSync(join(tmpdir(), "ask-slots-"));
+  const env = { ...baseEnv(s), TMPDIR: tmp, LOCAL_LLM_STANDARD_MAX_PARALLEL: "2" };
+  const results = await Promise.all([1, 2, 3, 4].map(() => run(["q"], env)));
+  assert.ok(results.every((r) => r.code === 0));
+  assert.equal(s.state.peak, 2);
+});
+
+test("each tier has its own limit", async () => {
+  const s = await slowServer();
+  const tmp = mkdtempSync(join(tmpdir(), "ask-slots-"));
+  const env = { ...baseEnv(s), TMPDIR: tmp };
+  await Promise.all([run(["q"], env), run(["--tier", "quick", "q"], env)]);
+  assert.equal(s.state.peak, 2);
+});
+
+test("a slot left by a dead process is reclaimed", async () => {
+  const s = await start();
+  const tmp = mkdtempSync(join(tmpdir(), "ask-slots-"));
+  const dead = spawn(process.execPath, ["-e", ""]);
+  await new Promise((resolve) => dead.on("close", resolve));
+  mkdirSync(slotDir(tmp));
+  writeFileSync(join(slotDir(tmp), "standard-run-0"), String(dead.pid));
+  assert.equal((await run(["q"], { ...baseEnv(s), TMPDIR: tmp })).code, 0);
+});
+
+test("a wait for a busy slot ends with exit 40 after the timeout", async () => {
+  const s = await start();
+  const tmp = mkdtempSync(join(tmpdir(), "ask-slots-"));
+  mkdirSync(slotDir(tmp));
+  writeFileSync(join(slotDir(tmp), "standard-run-0"), String(process.pid));
+  const r = await run(["q"], { ...baseEnv(s), TMPDIR: tmp, LOCAL_LLM_TIMEOUT_SECONDS: "1" });
+  assert.equal(r.code, 40);
+  assert.doesNotMatch(r.stderr, /STOP/);
+  assert.equal(s.seen.length, 0);
+  assert.deepEqual(readdirSync(slotDir(tmp)), ["standard-run-0"]);
+});
+
+test("a full queue exits 40 at once", async () => {
+  const s = await slowServer();
+  const tmp = mkdtempSync(join(tmpdir(), "ask-slots-"));
+  const env = { ...baseEnv(s), TMPDIR: tmp, LOCAL_LLM_STANDARD_MAX_QUEUE: "1" };
+  const first = run(["q"], env);
+  await sleep(200);
+  const second = run(["q"], env);
+  await sleep(200);
+  const third = await run(["q"], env);
+  assert.equal(third.code, 40);
+  assert.match(third.stderr, /already waiting/);
+  assert.equal((await first).code, 0);
+  assert.equal((await second).code, 0);
+});
+
+test("waiting calls are served in arrival order", async () => {
+  const order = [];
+  const s = await start({
+    reply: async (send, body) => {
+      order.push(body.messages[1].content);
+      await sleep(300);
+      send(200, answer("ok"));
+    },
+  });
+  const tmp = mkdtempSync(join(tmpdir(), "ask-slots-"));
+  const calls = [];
+  for (const name of ["a", "b", "c", "d"]) {
+    calls.push(run([name], { ...baseEnv(s), TMPDIR: tmp }));
+    await sleep(150);
+  }
+  assert.ok((await Promise.all(calls)).every((r) => r.code === 0));
+  assert.deepEqual(order, ["a", "b", "c", "d"]);
+});
+
+test("--check shows each tier's limit, running calls, and queue", async () => {
+  const s = await start();
+  const r = await run(["--check"], { ...baseEnv(s), LOCAL_LLM_QUICK_MAX_PARALLEL: "3", LOCAL_LLM_QUICK_MAX_QUEUE: "2" });
+  assert.match(r.stdout, /standard: ok .*parallel=1 running=0 waiting=0\/5/);
+  assert.match(r.stdout, /quick: ok .*parallel=3 running=0 waiting=0\/2/);
 });

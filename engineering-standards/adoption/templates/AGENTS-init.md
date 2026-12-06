@@ -155,6 +155,14 @@ Apply each file in [`conventions/`](https://github.com/web3web4/.github/tree/mai
 
 [`adoption/templates/README.md`](README.md) has a short list of non-exclusive, optional sections (a pointer to `AGENTS.md`, a status badge, a quick-start link) worth adding to this project's existing `README.md` for human readers. Copy only what fits — it is not a drop-in replacement.
 
+## 8. Ask about a local LLM
+
+Ask the user: "Is there a local LLM this project's agents may use for bulk or mechanical sub-tasks?" Ask it at setup, and again when you retrofit a repo that has no `local-llm-delegation` skill installed. Do not assume an answer, and do not skip the question because the machine has no config file yet.
+
+- **No**: skip the rest of this step. Install nothing and add nothing to `AGENTS.md`.
+- **Yes**: follow [the local LLM standard](https://github.com/web3web4/.github/blob/main/engineering-standards/local-llm/README.md) setup, steps 1 to 4. Ask which data must not go to the local LLM and write it into the `AGENTS.md` block in place of `nothing`. Add `local-llm-delegation` to the `skills` input of `skills-drift.yml`. Run `ask.mjs --check` and report its output.
+- **The user has no endpoint or key yet**: install nothing. Tell the user the standard's setup step 1 is theirs to do. Never ask the user to paste a key into the chat, and never write one into a repository file.
+
 ## Checklist
 
 In order. The first two unblock every step after them.
@@ -168,6 +176,7 @@ In order. The first two unblock every step after them.
 - [ ] _(Claude Code projects)_ Pointed `CLAUDE.md` at the `.agents/skills/` paths
 - [ ] _(dev only)_ Applied each convention in `conventions/` that fits this project
 - [ ] _(optional)_ Applied relevant `adoption/templates/README.md` hints to this project's README.md
+- [ ] Asked the user whether a local LLM is available, and set up `local-llm-delegation` only if the answer was yes
 - [ ] _(non-dev)_ Never created `agents-instructions/` for a from-scratch repo, or deleted/replaced it if a prior dev-oriented setup had added it; rewrote `Development Rules` for this project's kind of work
 - [ ] Removed the "Setup guide" line from the top of AGENTS.md
 - [ ] Deleted this file (the copy you made in the target repo's root, per the note at the top)

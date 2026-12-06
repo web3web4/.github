@@ -1,35 +1,39 @@
 #!/usr/bin/env node
 // Asks the company's free local LLM. Node 18+, no dependencies.
-// Layout: constants, parseArgs, loadConfig, resolveTier, callServer, main.
+// Layout: constants, parseArgs, loadConfig, resolveTier, callServer, queue, main.
 // Behaviour is documented in engineering-standards/local-llm/ (web3web4/.github).
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 
-const EXIT = { OK: 0, OFF: 10, UNAVAILABLE: 20, BAD_REQUEST: 30 };
+const EXIT = { OK: 0, OFF: 10, UNAVAILABLE: 20, BAD_REQUEST: 30, BUSY: 40 };
 const CONFIG_PATH = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "web3web4", "local-llm.env");
 const PROBE_TIMEOUT_MS = 3000;
 const DEFAULT_TIMEOUT_S = 120;
-const MAX_INPUT_CHARS = { task: 60000, mini: 8000 };
+const MAX_INPUT_CHARS = { standard: 60000, quick: 8000 };
+const DEFAULT_MAX_PARALLEL = 1;
+const DEFAULT_MAX_QUEUE = 5;
+const SLOT_POLL_MS = 100;
+const SLOT_DIR = join(tmpdir(), `web3web4-local-llm-${userInfo().username}`);
 const SYSTEM = {
-  task: "You are helping another AI agent. Reply with only the requested output, no preamble or closing remarks. If the input is insufficient, say what is missing instead of guessing.",
-  mini: "Reply with only the answer, no explanation.",
+  standard: "You are helping another AI agent. Reply with only the requested output, no preamble or closing remarks. If the input is insufficient, say what is missing instead of guessing.",
+  quick: "Reply with only the answer, no explanation.",
 };
 
 const HELP = `ask.mjs - ask the free local LLM. The output is an unverified draft: verify it before use.
 
 Usage:
-  node ask.mjs [--tier task|mini] [--file PATH]... [--stdin] [--system TEXT] [--json] "instruction"
+  node ask.mjs [--tier standard|quick] [--file PATH]... [--stdin] [--system TEXT] [--json] "instruction"
   node ask.mjs --check
 
 Tiers:
-  task  (default) one self-contained sub-task: summarise, review, draft, restructure
-  mini  one-step mechanical work on small input: classify, extract fields, normalise, yes/no
+  standard  (default) one self-contained sub-task: summarise, review, draft, restructure
+  quick     one-step mechanical work on small input: classify, extract fields, normalise, yes/no
 
 Input is the instruction plus --file contents plus stdin (only with --stdin).
 Prefer --file over pasting text into the command: the content then skips your own context.
   --json   the reply must be valid JSON; the parsed JSON is printed, exit 30 if it is not.
-  --check  show each tier's host, model, and reachability (key never shown).
+  --check  show each tier's host, model, reachability (key never shown), and running/waiting calls.
 
 Exit codes:
   0   answer on stdout
@@ -37,8 +41,9 @@ Exit codes:
   20  not configured or unreachable: STOP and ask the user, do not fall back silently
   30  request cannot be served (too large, truncated, rejected, bad JSON, bad file or flag):
       shrink or split the input, or change tier. Do not ask the user.
+  40  busy (queue full or wait too long): do the work yourself or retry later. Do not ask the user.
 
-Run calls one at a time. Setup (for humans): engineering-standards/local-llm/ in web3web4/.github`;
+Make one call at a time; other callers queue automatically. Setup (for humans): engineering-standards/local-llm/ in web3web4/.github`;
 
 class Fail extends Error {
   constructor(code, message) {
@@ -48,7 +53,7 @@ class Fail extends Error {
 }
 
 function parseArgs(argv) {
-  const opts = { tier: "task", files: [], stdin: false, json: false, check: false, help: false, system: "", instruction: "" };
+  const opts = { tier: "standard", files: [], stdin: false, json: false, check: false, help: false, system: "", instruction: "" };
   const value = (i, flag) => {
     if (i + 1 >= argv.length) throw new Fail(EXIT.BAD_REQUEST, `${flag} needs a value`);
     return argv[i + 1];
@@ -65,7 +70,7 @@ function parseArgs(argv) {
     else if (a.startsWith("--")) throw new Fail(EXIT.BAD_REQUEST, `unknown flag ${a}. Run with --help.`);
     else opts.instruction += (opts.instruction ? " " : "") + a;
   }
-  if (!["task", "mini"].includes(opts.tier)) throw new Fail(EXIT.BAD_REQUEST, `unknown tier '${opts.tier}'. Use task or mini.`);
+  if (!["standard", "quick"].includes(opts.tier)) throw new Fail(EXIT.BAD_REQUEST, `unknown tier '${opts.tier}'. Use standard or quick.`);
   return opts;
 }
 
@@ -83,31 +88,36 @@ function loadConfig() {
 
 const isOff = (v) => /^(off|false|0|no)$/i.test(v ?? "");
 
-// `mini` uses its own endpoint when LOCAL_LLM_MINI_BASE_URL is set. Otherwise it uses the
-// `task` endpoint, and may pick another model there. `task` never falls back to `mini`.
-// The `task` key is never sent to a separate `mini` endpoint.
+// Every tier reads LOCAL_LLM_<TIER>_<SETTING>. `quick` uses its own endpoint when
+// LOCAL_LLM_QUICK_BASE_URL is set. Otherwise it uses the `standard` endpoint, and may pick another
+// model there. `standard` never falls back to `quick`. The `standard` key is never sent to a
+// separate `quick` endpoint.
 function resolveTier(tier, get) {
-  const mini = tier === "mini";
-  const separate = mini && Boolean(get("LOCAL_LLM_MINI_BASE_URL"));
-  const p = separate ? "LOCAL_LLM_MINI_" : "LOCAL_LLM_";
-  const maxVar = mini ? "LOCAL_LLM_MINI_MAX_INPUT_CHARS" : "LOCAL_LLM_MAX_INPUT_CHARS";
+  const quick = tier === "quick";
+  const own = `LOCAL_LLM_${tier.toUpperCase()}_`;
+  const separate = quick && Boolean(get(`${own}BASE_URL`));
+  const endpoint = separate || !quick ? own : "LOCAL_LLM_STANDARD_";
+  const queue = get(`${own}MAX_QUEUE`);
   return {
     tier,
     separate,
-    enabled: !isOff((mini && get("LOCAL_LLM_MINI_ENABLED")) || get("LOCAL_LLM_ENABLED")),
-    baseUrl: get(`${p}BASE_URL`)?.replace(/\/+$/, ""),
-    apiKey: get(`${p}API_KEY`),
-    model: (mini && get("LOCAL_LLM_MINI_MODEL")) || (separate ? undefined : get("LOCAL_LLM_MODEL")) || "AUTODETECT",
-    maxInput: Number(get(maxVar)) || MAX_INPUT_CHARS[tier],
+    endpoint,
+    enabled: !isOff(get(`${own}ENABLED`) || get("LOCAL_LLM_ENABLED")),
+    baseUrl: get(`${endpoint}BASE_URL`)?.replace(/\/+$/, ""),
+    apiKey: get(`${endpoint}API_KEY`),
+    model: get(`${own}MODEL`) || (separate ? undefined : get("LOCAL_LLM_STANDARD_MODEL")) || "AUTODETECT",
+    maxInput: Number(get(`${own}MAX_INPUT_CHARS`)) || MAX_INPUT_CHARS[tier],
+    maxParallel: Math.max(1, Math.floor(Number(get(`${own}MAX_PARALLEL`))) || DEFAULT_MAX_PARALLEL),
+    maxQueue: queue !== undefined && Number.isFinite(Number(queue)) ? Math.max(0, Math.floor(Number(queue))) : DEFAULT_MAX_QUEUE,
     timeoutMs: (Number(get("LOCAL_LLM_TIMEOUT_SECONDS")) || DEFAULT_TIMEOUT_S) * 1000,
   };
 }
 
 function requireConfigured(cfg) {
   if (!cfg.baseUrl || !cfg.apiKey) {
-    throw new Fail(EXIT.UNAVAILABLE, `not configured. Set LOCAL_LLM_BASE_URL and LOCAL_LLM_API_KEY in ${CONFIG_PATH} or in the environment.`);
+    throw new Fail(EXIT.UNAVAILABLE, `not configured. Set ${cfg.endpoint}BASE_URL and ${cfg.endpoint}API_KEY in ${CONFIG_PATH} or in the environment.`);
   }
-  if (!/^https?:\/\//.test(cfg.baseUrl)) throw new Fail(EXIT.UNAVAILABLE, "LOCAL_LLM_BASE_URL must start with http:// or https://");
+  if (!/^https?:\/\//.test(cfg.baseUrl)) throw new Fail(EXIT.UNAVAILABLE, `${cfg.endpoint}BASE_URL must start with http:// or https://`);
 }
 
 async function request(cfg, path, init, timeoutMs) {
@@ -129,11 +139,11 @@ async function probe(cfg) {
   if (res.status === 401 || res.status === 403) throw new Fail(EXIT.UNAVAILABLE, `${new URL(cfg.baseUrl).host} rejected the API key (HTTP ${res.status})`);
   if (!res.ok) {
     if (res.status === 404 && cfg.model !== "AUTODETECT") return cfg.model;
-    throw new Fail(EXIT.UNAVAILABLE, `GET /models failed (HTTP ${res.status}). Set LOCAL_LLM_MODEL if the server has no model list.`);
+    throw new Fail(EXIT.UNAVAILABLE, `GET /models failed (HTTP ${res.status}). Set LOCAL_LLM_${cfg.tier.toUpperCase()}_MODEL if the server has no model list.`);
   }
   if (cfg.model !== "AUTODETECT") return cfg.model;
   const ids = ((await res.json().catch(() => ({}))).data ?? []).map((m) => m.id).filter((id) => id && !/embed/i.test(id));
-  if (!ids.length) throw new Fail(EXIT.UNAVAILABLE, "the server lists no chat model. Load one or set LOCAL_LLM_MODEL.");
+  if (!ids.length) throw new Fail(EXIT.UNAVAILABLE, `the server lists no chat model. Load one or set LOCAL_LLM_${cfg.tier.toUpperCase()}_MODEL.`);
   return ids[0];
 }
 
@@ -152,7 +162,7 @@ async function callServer(cfg, model, opts, prompt) {
   const body = {
     model,
     stream: false,
-    temperature: cfg.tier === "mini" ? 0 : 0.2,
+    temperature: cfg.tier === "quick" ? 0 : 0.2,
     messages: [
       { role: "system", content: [SYSTEM[cfg.tier], opts.system].filter(Boolean).join("\n") },
       { role: "user", content: prompt },
@@ -172,6 +182,101 @@ async function callServer(cfg, model, opts, prompt) {
   const text = clean(choice.message.content);
   if (!text) throw new Fail(EXIT.BAD_REQUEST, "the model returned an empty answer");
   return opts.json ? JSON.stringify(parseJson(text)) : text;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+}
+
+// Calls are served first come, first served. A waiting call is a ticket file named for its tier and
+// arrival time; only the oldest ticket may take a slot. A slot is a lock file holding its owner's PID.
+// Files whose owner has died are deleted, so a crash cannot block a tier. Two callers that reclaim the
+// same dead file at the same moment can both win it; the limit is a throttle, not a guarantee.
+const ticketPid = (name) => Number(name.split("-").pop());
+
+function liveFiles(tier, kind) {
+  const found = [];
+  for (const name of readdirSync(SLOT_DIR).sort()) {
+    if (!name.startsWith(`${tier}-${kind}-`)) continue;
+    let pid;
+    try {
+      pid = kind === "wait" ? ticketPid(name) : Number(readFileSync(join(SLOT_DIR, name), "utf8"));
+    } catch {
+      continue;
+    }
+    if (pid > 0 && !isAlive(pid)) removeFile(join(SLOT_DIR, name));
+    else found.push(name);
+  }
+  return found;
+}
+
+function removeFile(path) {
+  try {
+    unlinkSync(path);
+  } catch {
+    // Already gone.
+  }
+}
+
+function queueStats(tier) {
+  if (!existsSync(SLOT_DIR)) return { running: 0, waiting: 0 };
+  try {
+    return { running: liveFiles(tier, "run").length, waiting: liveFiles(tier, "wait").length };
+  } catch {
+    return { running: 0, waiting: 0 };
+  }
+}
+
+function takeSlot(cfg) {
+  for (let i = 0; i < cfg.maxParallel; i++) {
+    const path = join(SLOT_DIR, `${cfg.tier}-run-${i}`);
+    try {
+      writeFileSync(path, String(process.pid), { flag: "wx" });
+      return path;
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err;
+    }
+  }
+  return null;
+}
+
+async function acquireSlot(cfg) {
+  mkdirSync(SLOT_DIR, { recursive: true });
+  const waiting = liveFiles(cfg.tier, "wait").length;
+  if (waiting === 0) {
+    liveFiles(cfg.tier, "run");
+    const slot = takeSlot(cfg);
+    if (slot) return slot;
+  }
+  if (waiting >= cfg.maxQueue) throw new Fail(EXIT.BUSY, `${waiting} ${cfg.tier} calls are already waiting`);
+  const ticket = join(SLOT_DIR, `${cfg.tier}-wait-${String(Date.now()).padStart(15, "0")}-${process.pid}`);
+  writeFileSync(ticket, "");
+  const deadline = Date.now() + cfg.timeoutMs;
+  try {
+    for (;;) {
+      const head = liveFiles(cfg.tier, "wait")[0];
+      if (head === ticket.slice(SLOT_DIR.length + 1)) {
+        liveFiles(cfg.tier, "run");
+        const slot = takeSlot(cfg);
+        if (slot) return slot;
+      }
+      if (Date.now() >= deadline) throw new Fail(EXIT.BUSY, `waited ${cfg.timeoutMs / 1000}s for a ${cfg.tier} slot`);
+      await sleep(SLOT_POLL_MS);
+    }
+  } finally {
+    removeFile(ticket);
+  }
+}
+
+function releaseSlot(path) {
+  removeFile(path);
 }
 
 async function readStdin() {
@@ -201,7 +306,7 @@ async function check(get) {
   console.log(`config file: ${CONFIG_PATH} (${existsSync(CONFIG_PATH) ? "found" : "not found"})`);
   let off = 0;
   let failed = 0;
-  for (const tier of ["task", "mini"]) {
+  for (const tier of ["standard", "quick"]) {
     const cfg = resolveTier(tier, get);
     if (!cfg.enabled) {
       console.log(`${tier}: off`);
@@ -211,8 +316,9 @@ async function check(get) {
     try {
       requireConfigured(cfg);
       const model = await probe(cfg);
-      const where = tier === "mini" && !cfg.separate ? "uses the task endpoint" : `host=${new URL(cfg.baseUrl).host}`;
-      console.log(`${tier}: ok ${where} model=${model} key=set`);
+      const where = tier === "quick" && !cfg.separate ? "uses the standard endpoint" : `host=${new URL(cfg.baseUrl).host}`;
+      const { running, waiting } = queueStats(tier);
+      console.log(`${tier}: ok ${where} model=${model} key=set parallel=${cfg.maxParallel} running=${running} waiting=${waiting}/${cfg.maxQueue}`);
     } catch (err) {
       if (!(err instanceof Fail)) throw err;
       console.log(`${tier}: FAILED ${err.message}`);
@@ -238,9 +344,14 @@ async function main() {
   requireConfigured(cfg);
   const prompt = await buildPrompt(opts);
   if (prompt.length > cfg.maxInput) {
-    throw new Fail(EXIT.BAD_REQUEST, `input is ${prompt.length} characters; the ${opts.tier} tier accepts ${cfg.maxInput}. Split the input${opts.tier === "mini" ? " or use --tier task" : ""}.`);
+    throw new Fail(EXIT.BAD_REQUEST, `input is ${prompt.length} characters; the ${opts.tier} tier accepts ${cfg.maxInput}. Split the input${opts.tier === "quick" ? " or use --tier standard" : ""}.`);
   }
-  console.log(await callServer(cfg, await probe(cfg), opts, prompt));
+  const slot = await acquireSlot(cfg);
+  try {
+    console.log(await callServer(cfg, await probe(cfg), opts, prompt));
+  } finally {
+    releaseSlot(slot);
+  }
   return EXIT.OK;
 }
 

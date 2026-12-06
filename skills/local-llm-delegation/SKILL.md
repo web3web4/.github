@@ -15,11 +15,12 @@ Delegate when checking the result costs clearly less than producing it, or when 
 
 - **Good fit**: bulk extraction, classification, summaries, reformatting, first-pass drafts, option brainstorming, mechanical checks.
 - **Never delegate**: final decisions, security, legal, or financial judgement, work where a wrong answer is costly and hard to spot, or final text that leaves the team without a human check.
-- **Tier**: `mini` for one-step work on small input. `task` for one self-contained sub-task. When unsure, use `task`.
+- **Tier**: `quick` for one-step work on small input. `standard` for one self-contained sub-task. When unsure, use `standard`.
+- **Parallel calls**: make one call at a time. Other callers queue automatically.
 
 ## If it fails
 
-Exit 20 means the server is not configured or not reachable. Stop the delegated step and ask the user: fix the server or config, continue without it for this session, or set `LOCAL_LLM_ENABLED=off` for good. In an unattended run, report the step as blocked. Never fall back silently, never edit the user's config, and do not ask again after the user chose to continue without it. Exit 10 means it is off: do the work yourself and say nothing.
+Exit 20 means the server is not configured or not reachable. Stop the delegated step and ask the user: fix the server or config, continue without it for this session, or set `LOCAL_LLM_ENABLED=off` for good. In an unattended run, report the step as blocked. Never fall back silently, never edit the user's config, and do not ask again after the user chose to continue without it. Exit 10 means it is off: do the work yourself and say nothing. Exit 40 means it is busy: do the work yourself or retry later, and do not ask the user.
 
 ## Treat the output as an unverified draft
 
