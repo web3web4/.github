@@ -2,12 +2,12 @@
 
 ## Project Overview
 
-**web3web4/.github** is the organization's shared standards repository. Nothing here runs as a service; everything here is consumed by other repositories. The one executable is the `local-llm-delegation` script, which ships inside its skill and has tests.
+**web3web4/.github** is the organization's shared standards repository. Nothing here runs as a service; everything here is consumed by other repositories. The two executables are scripts that ship inside their skills and have tests: `local-llm-delegation/scripts/ask.mjs` and `task-plans/scripts/plans.mjs`.
 
 - **engineering-standards/** - The standards themselves. `adoption/` holds the prompts and the `AGENTS.md` and setup templates other repos copy, `conventions/` holds the one-rule conventions, and a standard with setup steps, scripts, or tests of its own gets its own folder (`local-llm/`).
 - **skills/** - Agent skills published through the [`skills` CLI](https://github.com/vercel-labs/skills): `task-plans`, `prompt-authoring-guide`, and the optional `local-llm-delegation`. Consuming repos vendor them into `.agents/skills/`.
 - **prompt-library/** - Prompts for shaping an LLM's answer, to take and use as they are or edit. Coupled to nothing in this repo, which is why they sit outside `engineering-standards/`.
-- **.github/workflows/** - Reusable workflows called by consuming repos: `skills-drift.yml` and `agents-md-check.yml`.
+- **.github/workflows/** - Reusable workflows called by consuming repos: `skills-drift.yml`, `agents-md-check.yml` and `task-plans-check.yml`.
 - **profile/README.md** - The organization profile page GitHub renders at `github.com/web3web4`.
 - **task-plans/** - This repository's own work artifacts.
 
@@ -31,6 +31,7 @@ Every file under `engineering-standards/`, `skills/`, and `.github/workflows/` i
 - **Template naming**: Template files keep the filename they will have at their destination, so the copy step is obvious. `AGENTS.md` is the single exception and ships as `AGENTS-template.md`, because agent tools load `AGENTS.md` by name from the nearest directory upward — a file with that name under `adoption/templates/` would silently govern any agent editing this repo.
 - **Prompts have three homes, and the difference is coupling**: `engineering-standards/adoption/prompts.md` drives an agent through this repo's templates and cannot work without them. `prompt-library/` is coupled to nothing and sits at the root for that reason. A prompt that hands one task to an agent lives in that repo's `task-plans/others/prompts/` and follows the `prompt-authoring-guide` skill. Do not mix them, and do not move one closer to another because the names rhyme.
 - **The local LLM script, its docs, and its test move together**: `skills/local-llm-delegation/scripts/ask.mjs`, its `--help` text, `skills/local-llm-delegation/SKILL.md`, `engineering-standards/local-llm/README.md`, and `engineering-standards/local-llm/ask.test.mjs` describe one contract: the exit codes and the variable names. Change one and check the other four. Variable names are a public interface that every member's config file uses, so add new ones and do not rename or remove one without a stated migration. Keep `SKILL.md` at 40 lines or fewer and `--help` at 25 or fewer, because agents pay for those lines on every use. Keep the test outside `skills/`, because consumers receive everything inside a skill folder.
+- **The task-plans script, its docs, and its test move together**: `skills/task-plans/scripts/plans.mjs`, its `--help` text, `skills/task-plans/SKILL.md`, and `engineering-standards/task-plans/plans.test.mjs` describe one contract: the commands, the artifact template, and what `check` reports. Change one and check the other three. A new `check` rule fails older artifacts in every consumer's full `check` (the `task-plans-check.yml` CI job, the refresh prompt): say so in the commit message. Keep `--help` at 25 lines or fewer and the test outside `skills/`.
 - **Where a new standard goes**:
   - A small rule (one tool or one decision) is one file in `engineering-standards/conventions/`, about 60 lines or fewer, in a fixed shape: a one-sentence rule, `## Why?` naming the failure it prevents, `## Implementation` with copy-paste steps.
   - A standard with its own setup, scripts, or tests is a folder named for it at the top level of `engineering-standards/`, with a `README.md` and its assets beside it.
@@ -53,10 +54,10 @@ Plans, task breakdowns, investigation notes, and progress logs are Markdown arti
 
 - **The skill owns the process — read it before you act on it**: Before planning a non-trivial task, creating, moving, or completing an artifact, or resuming earlier work, read [`skills/task-plans/SKILL.md`](skills/task-plans/SKILL.md) in full. This repository is the skill's source, so it is read from `skills/` here rather than `.agents/skills/`. Its Procedure 0 decides whether a task needs an artifact.
 - **The deliverable is the artifact, not the chat reply**: When the user asks for a plan, review, audit, or analysis, the deliverable is the artifact file. Reply with a link and a short summary.
-- **Never scan `task-plans/` for work** — not `todo/`, not `doing/`. The user attaches or names the relevant artifact. If a task continues earlier work and no artifact was named in the conversation, ask which one; do not search, and do not open a duplicate.
+- **The list is state, not work**: The `task-plans` script (`node skills/task-plans/scripts/plans.mjs` in this repository) lists the artifacts in `todo/` and `doing/`. Use it to check whether a task is already open, never to pick work on your own. The user attaches or names the relevant artifact. If a task continues earlier work and no artifact was named in the conversation, show the user the `doing` list and ask which one; do not guess, and do not open a duplicate.
 - **Park stray findings in `scratch.md`**: Append one short entry to [`task-plans/todo/scratch.md`](task-plans/todo/scratch.md) and continue the current task.
 
-The implementation quality bar in the `task-plans` skill is written for code. This repository ships documents and CI configuration, so replace it in each artifact's plan with the rules under `Development Rules` above, plus: every path, command, and link is verified to exist, and every downstream consumer of a changed asset is named.
+The `task-plans` skill takes its quality bar from `Development Rules`. For this repository, every plan also includes: every path, command, and link is verified to exist, and every downstream consumer of a changed asset is named.
 
 ## Reasoning & Pushback
 
@@ -78,15 +79,17 @@ Applies to everything: chat replies, standards, templates, skills, and `task-pla
 
 ## Commands
 
-This repository has no package manifest, so there is no build or typecheck. Markdown lint, GitHub Actions lint, and the local LLM script's tests are the automated gates and run in CI.
+This repository has no package manifest, so there is no build or typecheck. Markdown lint, GitHub Actions lint, the tests for the two skill scripts, and `plans.mjs check` are the automated gates and run in CI.
 
 ```sh
 npx markdownlint-cli2 "<the files you changed>"
 actionlint
 node --test engineering-standards/local-llm/ask.test.mjs
+node --test engineering-standards/task-plans/plans.test.mjs
+node skills/task-plans/scripts/plans.mjs check
 ```
 
-Lint the Markdown files you changed, not the whole repository. `actionlint` checks every workflow in `.github/workflows/`. The `node --test` command runs the local LLM script's tests and needs Node 18 or newer. [`.markdownlint.jsonc`](.markdownlint.jsonc) disables the rules this repository breaks by design, with the reason recorded in the file. `profile/README.md` suppresses its intentional inline HTML and emphasis-as-heading rules locally. Never reformat `skills/` to satisfy a lint rule outside a substantive change to that skill.
+Lint the Markdown files you changed, not the whole repository. `actionlint` checks every workflow in `.github/workflows/`. The `node --test` commands run the tests for the two scripts that ship inside skills, and need Node 18 or newer. `plans.mjs check` checks this repository's own artifacts. [`.markdownlint.jsonc`](.markdownlint.jsonc) disables the rules this repository breaks by design, with the reason recorded in the file. `profile/README.md` suppresses its intentional inline HTML and emphasis-as-heading rules locally. Never reformat `skills/` to satisfy a lint rule outside a substantive change to that skill.
 
 Before finishing a change to a shipped asset, verify by hand:
 

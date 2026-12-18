@@ -95,7 +95,7 @@ Constraints:
 - A command that fails today gets reported, not deleted, and not worked around by
   changing unrelated code.
 - A pre-existing standalone `skills-drift.yml` or `agents-md.yml` is not "already
-  compliant" — the current standard is the combined `standards.yml`, with both
+  compliant" — the current standard is the combined `standards.yml`, with the three
   reusable jobs and an `actionlint` job. Flag it for consolidation and deletion of
   the old files, per the AGENTS-init Checklist.
 - Ask for explicit approval before any git write operation.
@@ -112,11 +112,13 @@ Re-align this repo with the current web3web4 engineering standards.
 
 Run `npx skills update`. Then diff this repo's AGENTS.md and agents-instructions/
 against the current templates in https://github.com/web3web4/.github, and re-run the
-AGENTS-init Checklist against the repo as it stands now.
+AGENTS-init Checklist against the repo as it stands now. Run
+`node .agents/skills/task-plans/scripts/plans.mjs check` and include what it reports.
 
 Report only substantive drift: a section the template now requires that we lack, a rule
-whose meaning changed, a command under `## Commands` that no longer runs, or a standalone
-`skills-drift.yml`/`agents-md.yml` that should now be one `standards.yml` calling both
+whose meaning changed, a command under `## Commands` that no longer runs, a
+`standards.yml` without the `task-plans` job, or a standalone
+`skills-drift.yml`/`agents-md.yml` that should now be one `standards.yml` calling the
 reusable jobs and running `actionlint`. Ignore wording differences and intentional
 project-specific content.
 

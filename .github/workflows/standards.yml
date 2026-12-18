@@ -4,8 +4,9 @@ name: Standards
 # honest: the file that tells other repos what AGENTS.md must contain is checked
 # against the same rules.
 #
-# skills-drift is not called. This repository is the source of the skills, so it
-# has skills/ rather than a vendored .agents/skills/ and no skills-lock.json.
+# skills-drift and task-plans-check are not called. This repository is the
+# source of the skills, so it has skills/ rather than a vendored .agents/skills/
+# and no skills-lock.json. The task-plans-tests job runs check from skills/.
 
 on:
   push:
@@ -51,3 +52,18 @@ jobs:
 
       - name: Test the local LLM script
         run: node --test engineering-standards/local-llm/ask.test.mjs
+
+  task-plans-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the task-plans script
+        run: node --test engineering-standards/task-plans/plans.test.mjs
+
+      - name: Check this repository's artifacts
+        run: node skills/task-plans/scripts/plans.mjs check

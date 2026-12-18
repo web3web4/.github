@@ -1,0 +1,28 @@
+name: Task Plans Check
+
+# Reusable workflow. Consuming repos call it to verify that every task-plans
+# artifact follows the template, and that no Markdown file still names the
+# folder an artifact has moved out of.
+#
+# It runs the script the consumer vendored with the task-plans skill, so the
+# rules match the skill version the repo has installed. skills-drift.yml keeps
+# that copy equal to upstream.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check task-plans artifacts
+        run: node .agents/skills/task-plans/scripts/plans.mjs check

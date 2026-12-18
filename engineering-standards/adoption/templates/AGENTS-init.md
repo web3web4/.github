@@ -18,7 +18,7 @@ If this project is **not a software development repo** (e.g., documentation, res
 - **Skip** _Set up agents-instructions/_, _Apply the conventions_, and the quality-gate items in the Checklist. Or replace them with an equivalent/similar step, if applicable. A non-development project skips the conventions that name software tools.
 - **Keep**: `AGENTS.md`, the shared skills, the CI checks, and the `task-plans/` scaffold. Set the categories in `AGENTS.md` to `drafting`/`revisions`/`analysis`, or names that fit this project's actual recurring work better (e.g. `planning`/`comms`/`analysis` for an event-organizing project).
 - **Delete** `agents-instructions/architecture-reference.md` — or replace it with the equivalent file for this project. If nothing is left, delete the `agents-instructions/` folder.
-- The implementation quality bar in the `task-plans` skill is written for code. Replace it for this project by putting the rules that actually apply — sourcing, accuracy, review — under `Development Rules` in `AGENTS.md`.
+- The default `Development Rules` in the `AGENTS.md` template are written for code. Replace them with the rules that actually apply to this project — sourcing, accuracy, review.
 
 _Optional starter for regulatory, legal, or fact-sensitive documentation projects — adapt or drop what doesn't apply:_
 
@@ -48,6 +48,8 @@ This writes `.agents/skills/<name>/SKILL.md` for each skill plus a `skills-lock.
 
 Refresh later with `npx skills update`. These skills are project-agnostic — **never edit an installed file**, updates overwrite it. Project-specific rules belong in `AGENTS.md`.
 
+Add `.agents/skills/` to the ignore file of every formatter or linter that would rewrite or fail it (for Prettier, `.prettierignore`). The skills ship scripts as well as Markdown, in the source repository's style. A formatter that rewrites them makes `skills-drift` fail, and a format check fails on code this project does not own.
+
 > Install from the GitHub source, not a local path. `skills-lock.json` records the source verbatim, and a local path is an absolute machine-specific path that breaks `npx skills update` for everyone else.
 
 ## 2. Scaffold task-plans
@@ -73,7 +75,7 @@ Then replace the `...` placeholders with your project's actual info:
 - Commands — the quality gates. The template ships an example for a TS/pnpm stack; replace it with this project's actual commands. The `task-plans` skill sends the agent here to find them, so a section left as the example (or emptied out) means the gates never run. If the project has non-quality-gate dev workflows worth documenting (cold-start scripts, environment resets, scoped per-app commands, single-test invocation), list them above the quality gates in their own subsection.
 - Git — the base branch and the diff-review command, with this project's lockfile and generated paths excluded.
 
-The skill owns the shared quality bar and the completion procedure. `AGENTS.md` supplies only what differs per project: category names, language and stack rules, commands, and git conventions. Anything you write in `Development Rules` becomes a checkbox the agent adds to its plan, so keep those rules specific and testable. If the project has 2+ recurring task types with different rules (e.g. drafting different document kinds, or working in different app layers), add a `### When doing X` subsection under `Development Rules` for each, instead of one long generic list.
+The skill owns the process and the completion procedure. `AGENTS.md` supplies what differs per project: category names, the quality bar under `Development Rules`, commands, and git conventions. The template's `Development Rules` are defaults for a code project; keep the ones that apply and make them specific. The agent adds each rule a task can touch to its plan as a checkbox, so keep those rules specific and testable. If the project has 2+ recurring task types with different rules (e.g. drafting different document kinds, or working in different app layers), add a `### When doing X` subsection under `Development Rules` for each, instead of one long generic list.
 
 Remove the `> **Setup guide:**` line from the top of `AGENTS.md` when done.
 
@@ -92,7 +94,7 @@ Copy the `agents-instructions/` folder from the templates into your repo root. T
   - **API Design**: All endpoints validated with Zod. Return typed responses.
   ```
 
-Keep this folder small. It holds deep reference material read on demand, not rules the agent needs every session — those go in `AGENTS.md`. Do not add implementation or completion checklists here; the `task-plans` skill owns both.
+Keep this folder small. It holds deep reference material read on demand, not rules the agent needs every session — those go in `AGENTS.md`. Do not add implementation or completion checklists here: the quality bar is `Development Rules` in `AGENTS.md`, and the `task-plans` skill owns completion.
 
 > The `task-plans/` workflow mechanics and the prompt authoring guide are **not** copied into `agents-instructions/`. They are project-agnostic and installed as shared skills in step 1.
 
@@ -113,6 +115,8 @@ jobs:
     uses: web3web4/.github/.github/workflows/skills-drift.yml@main
   agents-md:
     uses: web3web4/.github/.github/workflows/agents-md-check.yml@main
+  task-plans:
+    uses: web3web4/.github/.github/workflows/task-plans-check.yml@main
 
   actionlint:
     runs-on: ubuntu-latest
@@ -131,11 +135,13 @@ jobs:
 
 `agents-md` fails if `AGENTS.md` is missing, still contains template placeholders, is missing a required section, still references this setup file, or lists a `pnpm <script>` under `## Commands` that does not exist in the root `package.json`. That last check is what stops the quality gates from rotting: the `task-plans` skill sends every agent to `## Commands`, so a stale script name there silently disables the gates.
 
+`task-plans` runs the vendored `plans.mjs check`. It fails if an artifact breaks the skill's template, or if a Markdown file still names the folder an artifact has moved out of. Without it, those problems build up unseen until someone runs the refresh prompt.
+
 `actionlint` validates GitHub Actions workflow syntax. The workflow downloads actionlint from its versioned upstream release, so it does not require a project dependency.
 
 > New repo with no commits yet? Rename the default branch to `main` before the first commit (`git branch -M main`) so it matches this workflow's `branches: [main]` trigger and the `Git` section's base branch in `AGENTS.md`. `git init` still defaults to `master` in some environments.
 
-Both checks take inputs. Override them only when the project legitimately differs:
+`skills-drift` and `agents-md` take inputs. Override them only when the project legitimately differs:
 
 ```yaml
   agents-md:
@@ -172,7 +178,7 @@ In order. The first two unblock every step after them.
 - [ ] Filled in AGENTS.md (Project Overview, Project Status, Project Type, Development Rules, Commands, Git)
 - [ ] Every command listed under `## Commands` exists and was run once to confirm it passes
 - [ ] _(dev only)_ Copied and filled in `agents-instructions/architecture-reference.md` (Tech Stack, Patterns, Arch Decisions)
-- [ ] Added `.github/workflows/standards.yml` with `skills-drift`, `agents-md`, and `actionlint` jobs. And deleted, if previously existed, `skills-drift.yml` and `agents-md.yml`.
+- [ ] Added `.github/workflows/standards.yml` with `skills-drift`, `agents-md`, `task-plans`, and `actionlint` jobs. And deleted, if previously existed, `skills-drift.yml` and `agents-md.yml`.
 - [ ] _(Claude Code projects)_ Pointed `CLAUDE.md` at the `.agents/skills/` paths
 - [ ] _(dev only)_ Applied each convention in `conventions/` that fits this project
 - [ ] _(optional)_ Applied relevant `adoption/templates/README.md` hints to this project's README.md

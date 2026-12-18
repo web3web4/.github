@@ -19,10 +19,10 @@ Project-agnostic guidance lives in `.agents/skills/`, installed from [`web3web4/
 
 | Skill                      | Purpose                                                                             |
 | -------------------------- | ------------------------------------------------------------------------------------ |
-| `task-plans` | The unified task process: plan, folder lifecycle, implementation bar, completion     |
+| `task-plans` | The task process: one artifact per task, folder lifecycle, list/create/check script, completion |
 | `prompt-authoring-guide`   | How to write and review handoff prompts                                              |
 
-The implementation and completion checklists live in `task-plans`, not here. This project's variations on them belong in [`AGENTS.md`](../AGENTS.md) under `Development Rules`, `Commands`, and `Git`.
+The completion procedure lives in `task-plans`, not here. The quality bar and this project's other variations belong in [`AGENTS.md`](../AGENTS.md) under `Development Rules`, `Commands`, and `Git`.
 
 ## Adding a New Instruction File
 

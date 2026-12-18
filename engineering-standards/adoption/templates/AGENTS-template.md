@@ -25,20 +25,24 @@ See [`agents-instructions/architecture-reference.md`](agents-instructions/archit
 
 ## Development Rules
 
-<!-- This project's variations on the task-plans skill's implementation quality bar. Keep them specific: language, validation library, test runner, and rules unique to this codebase. -->
+<!-- This project's quality bar. The task-plans skill adds the rules a task can touch to its plan and applies them while implementing. The defaults below suit a code project: keep them specific (language, validation library, test runner) and add the rules unique to this codebase. -->
 
-- **Code Quality**: Strict TypeScript. No `any` types. Use `zod` for all runtime boundary validations (APIs, forms).
+- **Code Quality**: Strict TypeScript. No `any` types and no other escape hatch. Unknown data is narrowed, not asserted.
+- **Boundary validation**: Data entering the system (request payload, form submission, file, external response) is validated with `zod` before domain logic sees it. A failure produces an actionable error, never a raw stack trace.
+- **Failure handling**: Anything that can fail reports failure explicitly. Nothing fails silently and nothing leaves partial output behind. An operation that crosses a network is safe to retry.
 - **Shared types**: A type that crosses the client–server boundary is declared once in a shared package. Never redeclare it per app.
-- **UI and accessibility**: Mobile-first and touch-accessible. No hover-only control and no essential data hidden in a tooltip. Interactive elements have large touch targets and a visible focus state.
+- **UI and accessibility**: Every surface a person or caller touches (UI, CLI output, API response) gives clear feedback for success, loading, and failure. Mobile-first and touch-accessible. No hover-only control and no essential data hidden in a tooltip. Interactive elements have large touch targets and a visible focus state.
+- **Code organization**: Domain logic stays separate from framework, transport, and I/O layers. No path or value hardcoded that belongs in configuration.
 - **Comment hygiene**: No comments unless the WHY is non-obvious. No "removed X" markers, no "used by Y" hints, no restating what the code does.
 - **No backward compatibility** _(state this only if true)_: This project has no external consumers or published interface yet. Never add shims, compat layers, aliasing, or transitional adapters — break interfaces freely and always implement the cleanest design over preserving the existing one.
 - **No legacy context in docs**: Documentation should reflect only the current state of the system. Do not reference deprecated features, past architectures, or how things "used to work." Write for someone brand new to the codebase.
+- **No volatile numbers in docs**: Live docs name the command, not its result. Do not state a test count, a per-package breakdown, or a task count — one new test invalidates the number and nothing checks docs against code. Write "`pnpm test` green", not a figure. Measured numbers belong in the `task-plans/` artifact that measured them, or in a dated verification pass.
 - **Documentation Location**:
   - Persistent architecture/API docs → `docs/`
   - Static agent guidance → `agents-instructions/`
   - Ephemeral agent planning/logs → `task-plans/` (do not gitignore)
   - All other `.md` files should only be created inside `task-plans/` or `docs/` unless the task explicitly requires otherwise.
-- **Testing**: ...
+- **Testing**: Pure logic and complex mappings have dedicated tests. A test that cannot run in the current environment is skipped explicitly, never quietly passed. Test runner and scope: ...
 - **Spec** _(if this project has a formal spec)_: Check `[path]` for the source of truth on requirements.
 - **Specs vs. code**: If code deviates from a spec but the code is better, propose updating the spec — don't "fix" working code.
 - **Test failures**: Investigate production code first before assuming the test is wrong.
@@ -54,7 +58,7 @@ Plans, task breakdowns, investigation notes, and progress logs are not chat outp
 
 - **The skill owns the process — read it before you act on it**: Before planning a non-trivial task, creating, moving, or completing an artifact, or resuming earlier work, read [`task-plans`](.agents/skills/task-plans/SKILL.md) in full. Its Procedure 0 decides whether the task needs an artifact. Do not work from memory and do not skim: if you have not opened the file this session, you do not know the rules. It is installed by `npx skills` and shared across repos — never edit it in place; project-specific rules belong in this file.
 - **The deliverable is the artifact, not the chat reply**: When the user asks for a plan, review, audit, or analysis, the deliverable is the artifact file. Reply with a link to it and a short summary.
-- **Never scan `task-plans/` for work** — not `todo/`, not `doing/`. The user attaches or names the artifact when one is relevant. If the task continues earlier work and no artifact was attached, named, or already identified in this conversation, ask the user to point to it — do not search for it, and do not create a duplicate.
+- **The list is state, not work**: The `task-plans` script lists the artifacts in `todo/` and `doing/`. Use it to check whether a task is already open, never to pick work on your own. The user attaches or names the artifact when one is relevant. If the task continues earlier work and no artifact was attached, named, or already identified in this conversation, show the user the `doing` list and ask which one — do not guess, and do not create a duplicate.
 - **Park stray findings in `scratch.md`**: Notice a bug, idea, reusable pattern, or architectural insight while doing unrelated work? Append one short entry to `task-plans/todo/scratch.md` and continue the current task. Do not investigate it, and do not open an artifact for it.
 - **Complete verified work**: Move an artifact to `done/` as soon as its plan, validation, and outcome are complete. Do not wait for a commit; Git approval is a separate rule.
 
@@ -92,6 +96,7 @@ pnpm lint:fix           # ESLint fix and report across all packages
 pnpm test               # Vitest tests
 pnpm format             # Prettier formatting that writes to files
 actionlint              # GitHub Actions workflow validation
+node .agents/skills/task-plans/scripts/plans.mjs check   # task-plans artifacts and the paths that name them
 ```
 
 For scoped work, narrow the run: `pnpm --filter @[org]/[package] typecheck build lint test`.

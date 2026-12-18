@@ -1,4 +1,4 @@
-<!-- markdownlint-disable-file MD033 -->
+<!-- markdownlint-disable-file MD033 MD036 -->
 
 # 🌐 Web3Web4
 
