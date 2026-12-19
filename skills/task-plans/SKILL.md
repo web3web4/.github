@@ -21,10 +21,17 @@ Never edit this skill to record project details. `npx skills update` overwrites 
 node .agents/skills/task-plans/scripts/plans.mjs                 # todo and doing, one line each
 node .agents/skills/task-plans/scripts/plans.mjs done -n 10      # the 10 newest finished
 node .agents/skills/task-plans/scripts/plans.mjs new <category> <slug> --summary "<one line>" --by "<model and version>"
+node .agents/skills/task-plans/scripts/plans.mjs move <file> <status>   # and: edit, step, show, check
 node .agents/skills/task-plans/scripts/plans.mjs check [<file>]  # exit 1 if an artifact breaks the template, or a path names its old folder
 ```
 
 `--help` lists every option and exit code. The list shows the state of the work. It is not a source of work: never start an artifact from it on your own. The user decides what to work on.
+
+`show <file>` and `list --json` print the same fields as JSON, for a script or a page rather than a person. `scripts/board.mjs` is the one such client that ships with the skill: a local web board over the same folders, for a person to follow and reorder the work. It runs this script for every action, so it adds no rules of its own. It is for people, not agents — never move an artifact because of what the board shows.
+
+```sh
+node .agents/skills/task-plans/scripts/board.mjs     # prints the one URL that can write; Ctrl-C to stop
+```
 
 ## Procedure 0 — Route the task
 

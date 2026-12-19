@@ -62,8 +62,8 @@ jobs:
         with:
           node-version: 22
 
-      - name: Test the task-plans script
-        run: node --test engineering-standards/task-plans/plans.test.mjs
+      - name: Test the task-plans scripts
+        run: node --test engineering-standards/task-plans/*.test.mjs
 
       - name: Check this repository's artifacts
         run: node skills/task-plans/scripts/plans.mjs check

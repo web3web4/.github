@@ -2,7 +2,7 @@
 // The script runs as a child process inside temporary task-plans/ trees. Not shipped to consumers.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -291,4 +291,143 @@ test("check passes after a correct move to done/, and --help stays short", () =>
   writeFileSync(join(root, donePath), text);
   assert.equal(run(root, "check").out.trim(), "OK  1 artifact(s)");
   assert.ok(run(root, "--help").out.trim().split("\n").length <= 25);
+});
+
+test("list --json prints the index fields, and show adds content and sha", () => {
+  const root = repo({
+    "doing/features/2026-01-01-1000-one.md": "---\ncreated: 2026-01-01 10:00\nsummary: One\ncategory: features\nissue: 7\n---\n\n## Context\n\nWhy.\n\n## Plan\n\n- [x] First\n- [ ] Second\n\n---\n\n## Outcome\n\nDone.\n",
+  });
+  const rows = JSON.parse(run(root, "list", "doing", "--json").out);
+  assert.equal(rows.length, 1);
+  assert.equal(run(root, "list", "todo", "--json").out.trim(), "[]", "an empty folder is still valid JSON");
+  assert.deepEqual(rows[0], {
+    status: "doing",
+    category: "features",
+    file: "2026-01-01-1000-one.md",
+    path: "task-plans/doing/features/2026-01-01-1000-one.md",
+    slug: "one",
+    created: "2026-01-01 10:00",
+    createdBy: null,
+    summary: "One",
+    issue: "7",
+    pr: null,
+    stepsDone: 1,
+    stepsTotal: 2,
+    sha: rows[0].sha,
+  });
+  assert.match(rows[0].sha, /^[0-9a-f]{64}$/);
+  assert.equal(run(root, "list", "doing", "-n", "0", "--json").code, 2);
+
+  const shown = JSON.parse(run(root, "show", "task-plans/doing/features/2026-01-01-1000-one.md").out);
+  assert.equal(shown.content.includes("## Plan"), true);
+  assert.equal(shown.sha, rows[0].sha);
+  assert.deepEqual(
+    shown.steps.map((s) => [s.n, s.done, s.text]),
+    [
+      [1, true, "First"],
+      [2, false, "Second"],
+    ],
+  );
+  // The same two path forms work: relative to task-plans/, and from the repository root.
+  assert.equal(JSON.parse(run(join(root, "task-plans"), "show", "doing/features/2026-01-01-1000-one.md").out).slug, "one");
+  assert.equal(run(root, "show", "one").code, 2, "a bare slug is not a path");
+  assert.equal(run(root, "show", "nope").code, 2);
+  assert.equal(run(root, "show").code, 2);
+});
+
+test("edit rewrites only the named frontmatter fields and keeps the YAML valid", () => {
+  const root = repo({
+    "doing/fixes/2026-01-01-1000-edit.md": "---\ncreated: 2026-01-01 10:00\ncreated_by: 'Some: model'\nsummary: Old\ncategory: fixes\n---\n\n## Context\n\nBody stays.\n",
+  });
+  const file = "task-plans/doing/fixes/2026-01-01-1000-edit.md";
+  assert.equal(run(root, "edit", file, "--summary", "New: value", "--issue", "12").code, 0);
+  const text = readFileSync(join(root, file), "utf8");
+  assert.match(text, /^summary: 'New: value'$/m);
+  assert.match(text, /^issue: 12$/m);
+  assert.match(text, /^created_by: 'Some: model'$/m);
+  assert.match(text, /Body stays\./);
+  assert.equal(run(root, "check", file).code, 0);
+
+  assert.equal(run(root, "edit", file, "--issue", "12x").code, 2);
+  assert.equal(run(root, "edit", file, "--summary", "two\nlines").code, 2);
+  assert.equal(run(root, "edit", file, "--status", "done").code, 2);
+  assert.equal(run(root, "edit", file).code, 2, "edit with no option names nothing to change");
+  assert.equal(readFileSync(join(root, file), "utf8"), text, "a refused edit leaves the file alone");
+  // An empty value clears the field: the key stays with nothing after it, and `list` falls back.
+  assert.equal(run(root, "edit", file, "--issue", "").code, 0);
+  assert.match(readFileSync(join(root, file), "utf8"), /^issue:$/m);
+  assert.equal(run(root, "check", file).code, 0);
+});
+
+test("step ticks a Plan item, counts nothing inside a fenced block, and refuses a bad index", () => {
+  const root = repo({
+    "doing/features/2026-01-01-1000-step.md": `${FRONT}## Plan\n\n- [ ] Real\n\n\`\`\`sh\n- [ ] Fake\n\`\`\`\n\n- [x] Second\n`,
+  });
+  const file = "task-plans/doing/features/2026-01-01-1000-step.md";
+  const read = () => readFileSync(join(root, file), "utf8");
+  assert.equal(run(root, "step", file, "2").out.trim(), "2  done  Second");
+  assert.equal(run(root, "step", file, "3").code, 1, "the fenced checkbox is not a Plan item");
+  assert.equal(run(root, "step", file, "1", "done").code, 0);
+  assert.match(read(), /^- \[x\] Real$/m);
+  assert.match(read(), /^- \[ \] Fake$/m, "a fenced checkbox is never changed");
+  assert.equal(run(root, "step", file, "1", "done").code, 0, "ticking twice is not an error");
+  assert.equal(run(root, "step", file, "1", "open").code, 0);
+  assert.match(read(), /^- \[ \] Real$/m);
+  assert.equal(run(root, "step", file, "1", "maybe").code, 2);
+  assert.equal(run(root, "step", file, "0", "done").code, 2);
+  const empty = repo({ "doing/features/2026-01-01-1000-none.md": `${FRONT}## Plan\n\nNo checklist here.\n` });
+  assert.equal(run(empty, "step", "task-plans/doing/features/2026-01-01-1000-none.md", "1", "done").code, 1);
+});
+
+test("move renames the artifact, keeps the filename, and reports the stale paths it creates", () => {
+  const root = repo({
+    "doing/fixes/2026-01-01-1000-move.md": `${FRONT}## Context\n\nWhy.\n\n## Plan\n\n- [ ] Item\n\n---\n\n## Outcome\n\nDone.\n`,
+  });
+  const file = "task-plans/doing/fixes/2026-01-01-1000-move.md";
+  mkdirSync(join(root, "docs"));
+  writeFileSync(join(root, "docs", "notes.md"), "See task-plans/doing/fixes/2026-01-01-1000-move.md.\n");
+
+  const { code, out } = run(root, "move", file, "done");
+  assert.equal(code, 1, "the move stands, but a path still names the old folder");
+  assert.match(out, /task-plans\/doing\/fixes\/2026-01-01-1000-move\.md -> task-plans\/done\/fixes\/2026-01-01-1000-move\.md/);
+  assert.match(out, /docs\/notes\.md:1/);
+  assert.equal(existsSync(join(root, file)), false);
+  assert.equal(readdirSync(join(root, "task-plans/done/fixes")).join(), "2026-01-01-1000-move.md");
+
+  writeFileSync(join(root, "docs", "notes.md"), "See task-plans/done/fixes/2026-01-01-1000-move.md.\n");
+  assert.equal(run(root, "move", "task-plans/done/fixes/2026-01-01-1000-move.md", "done").code, 0, "already there");
+  const out2 = run(root, "move", "task-plans/done/fixes/2026-01-01-1000-move.md", "doing", "--category", "features");
+  assert.equal(out2.code, 1, "the move left the note naming done/fixes/");
+  writeFileSync(join(root, "docs", "notes.md"), "See task-plans/doing/features/2026-01-01-1000-move.md.\n");
+  assert.equal(run(root, "check").out.trim(), "OK  1 artifact(s)");
+  assert.equal(run(root, "move", "task-plans/doing/features/2026-01-01-1000-move.md", "done", "--category", "Bad Name").code, 2);
+  assert.equal(run(root, "move", "task-plans/doing/features/2026-01-01-1000-move.md", "archived").code, 2);
+
+  // deferred/ has no category folders, and only todo/ can be deferred.
+  const deferred = run(root, "move", "task-plans/doing/features/2026-01-01-1000-move.md", "deferred");
+  assert.equal(deferred.code, 2);
+  const toTodo = run(root, "move", "task-plans/doing/features/2026-01-01-1000-move.md", "todo");
+  assert.equal(toTodo.code, 1, "the move stands and reports the path it left behind");
+  assert.match(toTodo.out, /docs\/notes\.md:1/);
+  writeFileSync(join(root, "docs", "notes.md"), "See task-plans/todo/features/2026-01-01-1000-move.md.\n");
+  assert.equal(run(root, "move", "task-plans/todo/features/2026-01-01-1000-move.md", "deferred").code, 1);
+  writeFileSync(join(root, "docs", "notes.md"), "See task-plans/todo/deferred/2026-01-01-1000-move.md.\n");
+  assert.equal(existsSync(join(root, "task-plans", "todo/deferred/2026-01-01-1000-move.md")), true);
+  assert.equal(run(root, "move", "task-plans/todo/deferred/2026-01-01-1000-move.md", "todo").code, 2, "it needs a category");
+  assert.equal(run(root, "list", "deferred").out.trim(), "task-plans/todo/deferred/2026-01-01-1000-move.md  Why.");
+  assert.equal(run(root, "list").out.includes("2026-01-01-1000-move.md"), false, "the default list skips deferred");
+  assert.equal(run(root, "move", "task-plans/todo/deferred/2026-01-01-1000-move.md", "todo", "--category", "features").code, 1);
+  writeFileSync(join(root, "docs", "notes.md"), "See task-plans/todo/features/2026-01-01-1000-move.md.\n");
+  assert.equal(run(root, "check").out.trim(), "OK  1 artifact(s)");
+});
+
+test("a move that would overwrite an existing artifact is refused", () => {
+  const root = repo({
+    "todo/features/2026-01-01-1000-same.md": `${FRONT}## Context\n\nA\n`,
+    "doing/features/2026-01-01-1000-same.md": `${FRONT}## Context\n\nB\n`,
+  });
+  const { code, err } = run(root, "move", "task-plans/todo/features/2026-01-01-1000-same.md", "doing");
+  assert.equal(code, 1);
+  assert.match(err, /already exists; the move would overwrite it/);
+  assert.equal(existsSync(join(root, "task-plans/todo/features/2026-01-01-1000-same.md")), true);
 });

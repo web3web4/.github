@@ -11,6 +11,8 @@ This skill is shared across repositories and carries no project-specific content
 
 ## When to delegate
 
+This is a development-time helper: it serves the work you are doing on the repository, never the product you are building. Product code must not call it.
+
 Delegate when checking the result costs clearly less than producing it, or when the work is bulk and independent. Do not delegate a small task you would finish faster yourself, or one where you must read all the input anyway to check the answer.
 
 - **Good fit**: bulk extraction, classification, summaries, reformatting, first-pass drafts, option brainstorming, mechanical checks.

@@ -21,7 +21,7 @@ One small rule each, in a fixed shape: the rule, why it exists, how to implement
 A standard that needs setup steps, scripts, or tests of its own gets a folder.
 
 - [local-llm/](local-llm/) - The local LLM contract: agents delegate bulk and mechanical sub-tasks to the company's free local model. Per-machine setup, two tiers, failure behaviour, how far to trust the output, and a starter `local-llm.env.example`.
-- [task-plans/](task-plans/) - The tests for the `task-plans` skill's script. The process itself is in the skill.
+- [task-plans/](task-plans/) - The tests for the `task-plans` skill's two scripts — `plans.mjs`, the agent interface that owns the rules, and `board.mjs`, the human view that runs `plans.mjs` for every action — plus [task-plans/board.md](task-plans/board.md), the board's documentation for people. The process itself is in the skill.
 
 ## Skills
 
@@ -29,7 +29,7 @@ Project-agnostic agent guidance, shared across repos via the [`skills` CLI](http
 
 | Skill                                                                 | Purpose                                                                                                     |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [`task-plans`](../skills/task-plans/SKILL.md)                        | The process for non-trivial tasks: one artifact per task, the todo/doing/done lifecycle, a script that lists, creates and checks artifacts, completion. |
+| [`task-plans`](../skills/task-plans/SKILL.md)                        | The process for non-trivial tasks: one artifact per task, the todo/doing/done lifecycle, a script that lists, creates, edits and checks artifacts, an optional local web board, completion. |
 | [`prompt-authoring-guide`](../skills/prompt-authoring-guide/SKILL.md) | How to write and review handoff prompts that instruct a fresh agent session to produce a plan.             |
 | [`local-llm-delegation`](../skills/local-llm-delegation/SKILL.md)     | Optional. When and how an agent delegates bulk or mechanical sub-tasks to the local LLM. See [the standard](local-llm/README.md). |
 

@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Lists, creates and checks task-plans artifacts. Node 18+, no dependencies.
+// This is the interface for agents, and the script that owns the rules; board.mjs is the same
+// folders for a person, and runs this script for every action.
 // Behaviour is documented in the task-plans skill (web3web4/.github, skills/task-plans/SKILL.md).
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 const STATUSES = ["todo", "doing", "done"];
@@ -18,26 +21,30 @@ const SUMMARY_WIDTH = 110;
 const REFERENCE = /(?<![\w-])(?:todo|doing|done)\/[a-z0-9]+(?:-[a-z0-9]+)*\/(\d{4}-\d{2}-\d{2}-\d{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md)/g;
 const SKIPPED_FOLDERS = new Set(["node_modules"]);
 
-const HELP = `plans.mjs - list, create and check task-plans artifacts. Run it anywhere inside the repository.
+const HELP = `plans.mjs - list, create, edit and check task-plans artifacts. Run it anywhere inside the repository.
 
 Usage:
-  node plans.mjs [list] [todo|doing|done|deferred]... [-n N]
+  node plans.mjs [list] [todo|doing|done|deferred]... [-n N] [--json]
+  node plans.mjs show PATH
   node plans.mjs new <category> <slug> --summary TEXT --by MODEL [--todo]
-  node plans.mjs check [FILE]...
+  node plans.mjs move PATH <status> [--category NAME]
+  node plans.mjs edit PATH [--summary TEXT] [--issue N] [--pr N]
+  node plans.mjs step PATH N [done|open]
+  node plans.mjs check [PATH]...
 
 list   One line per artifact, newest first: path, then summary. Default: todo and doing
-       (todo/deferred/ only when asked). -n N keeps the N newest of each. Not a source of work.
+       (todo/deferred/ only when asked). -n N keeps the N newest. --json prints fields
+       instead; not a source of work. PATH is any form that names an artifact.
 new    Writes <status>/<category>/YYYY-MM-DD-HHmm-<slug>.md from the template, in doing/
-       (or todo/ with --todo), and prints its path. The category must already exist under
-       todo/, doing/ or done/. Refuses a slug that is already open in todo/ or doing/.
-check  Reports artifacts that break the template: file name, folder, frontmatter, a status
-       written inside the file, a done/ artifact without an Outcome, a file left behind by a
-       copy, a task open twice. Also any Markdown file in the repository that still names an
-       artifact's old folder. With FILE, reports only those artifacts and the paths to them.
+       (or todo/ with --todo). The category must exist. Refuses a slug already open.
+move   Renames the artifact into <status>[/<category>], then reports the paths that still
+       name its old folder. edit rewrites the named frontmatter fields, step N ticks the
+       Nth \`- [ ]\` item of ## Plan. None of them use git; show PATH prints one artifact.
+check  Reports artifacts that break the template, and any path naming an artifact's old folder.
 
 Exit codes:
   0  done
-  1  check found problems, or new refused
+  1  a problem found or refused; a move that left stale paths
   2  bad arguments, or no task-plans/ folder found`;
 
 class UsageError extends Error {}
@@ -54,6 +61,12 @@ function show(root, path) {
   return relative(dirname(root), path).split(sep).join("/");
 }
 
+// An artifact is named by a path relative to the root or to its parent folder.
+function locate(root, file) {
+  const found = [resolve(file), resolve(dirname(root), file)].find((path) => existsSync(path));
+  return found ? realpathSync(found) : resolve(file);
+}
+
 function isDir(path) {
   return existsSync(path) && statSync(path).isDirectory();
 }
@@ -66,13 +79,13 @@ function collect(root) {
   const artifacts = [];
   const strays = [];
   const categories = new Set();
-  const addFiles = (status, dir) => {
+  const addFiles = (status, category, dir) => {
     for (const entry of entries(dir)) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) strays.push({ path, message: "folder inside a category folder; artifacts sit directly in it" });
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
       const match = NAME.exec(entry.name);
-      artifacts.push({ status, file: entry.name, path, slug: match ? match[6] : entry.name.replace(/\.md$/, "") });
+      artifacts.push({ status, category, file: entry.name, path, slug: match ? match[6] : entry.name.replace(/\.md$/, "") });
     }
   };
   for (const status of STATUSES) {
@@ -85,10 +98,10 @@ function collect(root) {
       }
       if (!entry.isDirectory()) continue;
       if (status === "todo" && entry.name === DEFERRED) {
-        addFiles(DEFERRED, path);
+        addFiles(DEFERRED, null, path);
       } else {
         categories.add(entry.name);
-        addFiles(status, path);
+        addFiles(status, entry.name, path);
       }
     }
   }
@@ -168,13 +181,75 @@ function clip(text) {
   return text.length > SUMMARY_WIDTH ? `${text.slice(0, SUMMARY_WIDTH - 1)}…` : text;
 }
 
+const STEP = /^\s*- \[( |x|X)\]/;
+
+// Line range of the ## Plan body, with fenced code already blanked by prose().
+function planRange(text) {
+  const lines = prose(text);
+  const start = lines.findIndex((line) => line.trim() === "## Plan");
+  if (start === -1) return null;
+  for (let i = start + 1; i < lines.length; i++) if (/^## /.test(lines[i])) return { start, end: i };
+  return { start, end: lines.length };
+}
+
+// Plan checklist items in document order, numbered from 1. `line` is the 0-based file line.
+function stepsOf(text) {
+  const range = planRange(text);
+  if (!range) return [];
+  const lines = prose(text);
+  const steps = [];
+  for (let i = range.start + 1; i < range.end; i++) {
+    if (!STEP.test(lines[i])) continue;
+    const done = /^\s*- \[[xX]\]/.test(lines[i]);
+    steps.push({ n: steps.length + 1, line: i, done, text: lines[i].replace(/^\s*- \[[ xX]\]\s?/, "").trim() });
+  }
+  return steps;
+}
+
+function fieldsOf(root, a) {
+  const { text, sha } = readBody(a.path);
+  const fields = frontmatter(text) ?? {};
+  const steps = stepsOf(text);
+  return {
+    status: a.status,
+    category: a.category,
+    file: a.file,
+    path: show(root, a.path),
+    slug: a.slug,
+    created: fields.created || null,
+    createdBy: fields.created_by || null,
+    summary: summaryOf(text),
+    issue: fields.issue || null,
+    pr: fields.pr || null,
+    stepsDone: steps.filter((s) => s.done).length,
+    stepsTotal: steps.length,
+    sha,
+  };
+}
+
+function findArtifact(root, file) {
+  const path = locate(root, file);
+  const found = collect(root).artifacts.find((a) => realpathSync(a.path) === path);
+  if (!found) throw new UsageError(`Not an artifact under ${show(root, root)}/: ${file}`);
+  return found;
+}
+
+function readBody(path) {
+  const bytes = readFileSync(path);
+  const text = bytes.toString("utf8");
+  return { bytes, text, sha: createHash("sha256").update(bytes).digest("hex"), eol: /\r?\n/.exec(text)?.[0] ?? "\n" };
+}
+
 function list(root, args) {
   const statuses = [];
   let limit = Infinity;
+  let json = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "-n") {
       limit = Number(args[++i]);
       if (!Number.isInteger(limit) || limit < 1) throw new UsageError("-n needs a positive whole number.");
+    } else if (args[i] === "--json") {
+      json = true;
     } else if (STATUSES.includes(args[i]) || args[i] === DEFERRED) {
       statuses.push(args[i]);
     } else {
@@ -182,6 +257,17 @@ function list(root, args) {
     }
   }
   const { artifacts } = collect(root);
+  if (json) {
+    const wanted = statuses.length ? statuses : ["todo", "doing"];
+    const rows = artifacts
+      .filter((a) => wanted.includes(a.status))
+      .sort((a, b) => b.file.localeCompare(a.file))
+      .map((a) => fieldsOf(root, a));
+    const kept = [];
+    for (const status of wanted) kept.push(...rows.filter((r) => r.status === status).slice(0, limit));
+    console.log(JSON.stringify(kept, null, 2));
+    return 0;
+  }
   for (const status of statuses.length ? statuses : ["todo", "doing"]) {
     const rows = artifacts
       .filter((a) => a.status === status)
@@ -283,6 +369,147 @@ function create(root, args) {
   return 0;
 }
 
+function showCommand(root, args) {
+  if (args.length !== 1 || !args[0]) throw new UsageError("show needs exactly one artifact path.");
+  const a = findArtifact(root, args[0]);
+  const { text, sha } = readBody(a.path);
+  console.log(JSON.stringify({ ...fieldsOf(root, a), content: text, sha, steps: stepsOf(text) }, null, 2));
+  return 0;
+}
+
+function parseOptions(args, names) {
+  const options = {};
+  const positional = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.startsWith("--")) {
+      const name = arg.slice(2);
+      if (!names.includes(name)) throw new UsageError(`Unknown option for this command: ${arg}`);
+      const value = args[++i];
+      if (value === undefined || value.startsWith("--")) throw new UsageError(`${arg} needs a value.`);
+      options[name] = value;
+    } else if (arg.startsWith("-")) {
+      throw new UsageError(`Unknown option for this command: ${arg}`);
+    } else {
+      positional.push(arg);
+    }
+  }
+  return { options, positional };
+}
+
+function moveCommand(root, args) {
+  const { options, positional } = parseOptions(args, ["category"]);
+  if (positional.length !== 2) throw new UsageError("move needs exactly PATH and <status>.");
+  const [file, status] = positional;
+  if (!STATUSES.includes(status) && status !== DEFERRED) {
+    throw new UsageError(`Unknown status "${status}". Use ${[...STATUSES, DEFERRED].join(", ")}.`);
+  }
+  const a = findArtifact(root, file);
+  if (status === DEFERRED) {
+    if (options.category) throw new UsageError("deferred/ has no category folders.");
+    if (a.status !== "todo") throw new UsageError("deferred/ sits under todo/; only an artifact in todo/ can be deferred.");
+  }
+  const category = status === DEFERRED ? null : (options.category ?? a.category);
+  if (status !== DEFERRED && !category) {
+    throw new UsageError("This artifact is in todo/deferred/; name the category folder to move it back to with --category.");
+  }
+  if (!SLUG.test(category)) throw new UsageError(`Category must be lowercase words joined by hyphens: ${category}`);
+
+  const folder = status === DEFERRED ? join(root, "todo", DEFERRED) : join(root, status, category);
+  if (dirname(a.path) === resolve(folder)) {
+    console.log(`${show(root, a.path)} is already in ${show(root, folder)}/.`);
+    return 0;
+  }
+  const target = join(folder, a.file);
+  if (existsSync(target)) {
+    console.error(`${show(root, target)} already exists; the move would overwrite it.`);
+    return 1;
+  }
+  mkdirSync(folder, { recursive: true });
+  renameSync(a.path, target);
+  console.log(`${show(root, a.path)} -> ${show(root, target)}`);
+
+  const stale = stalePaths(root, collect(root).artifacts).filter((s) => realpathSync(s.target) === realpathSync(target));
+  for (const s of stale) console.log(`${show(root, s.path)}:${s.line}: names ${s.cited}; the artifact is now ${show(root, target)}`);
+  if (stale.length) {
+    console.log(`${stale.length} path(s) still name the old folder. Fix them; the move stands.`);
+    return 1;
+  }
+  return 0;
+}
+
+const EDITABLE = ["summary", "issue", "pr"];
+
+function editCommand(root, args) {
+  const { options, positional } = parseOptions(args, EDITABLE);
+  if (positional.length !== 1) throw new UsageError("edit needs exactly one artifact PATH.");
+  const names = Object.keys(options);
+  if (!names.length) throw new UsageError(`edit needs at least one of ${EDITABLE.map((name) => `--${name}`).join(", ")}.`);
+  const a = findArtifact(root, positional[0]);
+  const { text, eol } = readBody(a.path);
+  const lines = text.split(/\r?\n/);
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  if (lines[0]?.trim() !== "---" || end === -1) {
+    console.error(`${show(root, a.path)} has no frontmatter block to edit.`);
+    return 1;
+  }
+  const written = [];
+  for (const name of names) {
+    let value = options[name].trim();
+    if (name === "summary") {
+      if (/[\r\n]/.test(options[name])) throw new UsageError("--summary must be one line.");
+    } else if (value && !/^\d+$/.test(value)) {
+      throw new UsageError(`--${name} needs a number, or an empty value to clear it.`);
+    }
+    const rendered = value ? `${name}: ${name === "summary" ? yamlString(value) : value}` : `${name}:`;
+    const index = lines.findIndex((line, position) => position > 0 && position < end && line.startsWith(`${name}:`));
+    if (index === -1) lines.splice(end, 0, rendered);
+    else lines[index] = rendered;
+    written.push(`${name}=${value || "(empty)"}`);
+  }
+  writeFileSync(a.path, lines.join(eol));
+  console.log(`${show(root, a.path)}  ${written.join("  ")}`);
+  return 0;
+}
+
+function stepCommand(root, args) {
+  const positional = [];
+  for (const arg of args) {
+    if (arg.startsWith("-")) throw new UsageError(`Unknown option for step: ${arg}`);
+    positional.push(arg);
+  }
+  if (positional.length < 2 || positional.length > 3) throw new UsageError("step needs PATH and the item number, optionally done or open.");
+  const [file, raw, state] = positional;
+  if (state !== undefined && state !== "done" && state !== "open") throw new UsageError(`Unknown state "${state}". Use done or open.`);
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) throw new UsageError("step counts Plan items from 1.");
+  const a = findArtifact(root, file);
+  const { text, eol } = readBody(a.path);
+  const steps = stepsOf(text);
+  if (!steps.length) {
+    console.log(`${show(root, a.path)} has no "- [ ]" items under ## Plan.`);
+    return 1;
+  }
+  const step = steps.find((s) => s.n === n);
+  if (!step) {
+    console.log(`${show(root, a.path)} has ${steps.length} Plan item(s); there is no item ${n}.`);
+    return 1;
+  }
+  if (!state) {
+    console.log(`${n}  ${step.done ? "done" : "open"}  ${step.text}`);
+    return 0;
+  }
+  if (step.done === (state === "done")) {
+    console.log(`${n} is already ${state}  ${step.text}`);
+    return 0;
+  }
+  const lines = text.split(/\r?\n/);
+  lines[step.line] = state === "done" ? lines[step.line].replace("- [ ]", "- [x]") : lines[step.line].replace(/- \[[xX]\]/, "- [ ]");
+  writeFileSync(a.path, lines.join(eol));
+  console.log(`${n}  ${state}  ${step.text}`);
+  return 0;
+}
+
 function markdownFiles(dir, found = []) {
   for (const entry of entries(dir).sort((a, b) => a.name.localeCompare(b.name))) {
     const path = join(dir, entry.name);
@@ -355,11 +582,7 @@ function check(root, files) {
   let shown = problems;
   let scope = artifacts.length;
   if (files.length) {
-    const locate = (file) => {
-      const found = [resolve(file), resolve(dirname(root), file)].find((path) => existsSync(path));
-      return found ? realpathSync(found) : resolve(file);
-    };
-    const wanted = new Set(files.map(locate));
+    const wanted = new Set(files.map((file) => locate(root, file)));
     const known = new Set([...artifacts.map((a) => a.path), ...strays.map((s) => s.path)]);
     for (const file of wanted) if (!known.has(file)) throw new UsageError(`Not an artifact under ${show(root, root)}/: ${file}`);
     shown = problems.filter((p) => wanted.has(p.path) || wanted.has(p.about));
@@ -379,6 +602,10 @@ function main(argv) {
   const [command, ...rest] = argv;
   if (command === "new") return create(root, rest);
   if (command === "check") return check(root, rest);
+  if (command === "show") return showCommand(root, rest);
+  if (command === "move") return moveCommand(root, rest);
+  if (command === "edit") return editCommand(root, rest);
+  if (command === "step") return stepCommand(root, rest);
   return list(root, command === "list" ? rest : argv);
 }
 
