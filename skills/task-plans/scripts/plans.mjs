@@ -9,7 +9,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 
 const STATUSES = ["todo", "doing", "done"];
 const DEFERRED = "deferred";
-const PROJECT_FILES = new Set(["backlog.md", "scratch.md"]);
+const PROJECT_FILES = new Set(["scratch.md"]);
 const NAME = /^(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const OPEN = new Set(["todo", "doing"]);
@@ -455,7 +455,7 @@ function editCommand(root, args) {
   }
   const written = [];
   for (const name of names) {
-    let value = options[name].trim();
+    const value = options[name].trim();
     if (name === "summary") {
       if (/[\r\n]/.test(options[name])) throw new UsageError("--summary must be one line.");
     } else if (value && !/^\d+$/.test(value)) {

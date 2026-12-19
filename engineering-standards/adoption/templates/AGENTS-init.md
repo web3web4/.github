@@ -58,7 +58,7 @@ Add `.agents/skills/` to the ignore file of every formatter or linter that would
 mkdir -p task-plans/{todo,doing,done}/{fixes,features,analysis}
 mkdir -p task-plans/todo/deferred
 mkdir -p task-plans/others/prompts
-touch task-plans/todo/scratch.md task-plans/todo/backlog.md
+touch task-plans/todo/scratch.md
 ```
 
 No need to add `.gitkeep`. Adjust the category names if this project uses a different set — whatever you pick here must match the categories you write into `AGENTS.md` in the next step.

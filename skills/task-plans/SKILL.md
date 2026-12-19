@@ -27,7 +27,7 @@ node .agents/skills/task-plans/scripts/plans.mjs check [<file>]  # exit 1 if an 
 
 `--help` lists every option and exit code. The list shows the state of the work. It is not a source of work: never start an artifact from it on your own. The user decides what to work on.
 
-`show <file>` and `list --json` print the same fields as JSON, for a script or a page rather than a person. `scripts/board.mjs` is the one such client that ships with the skill: a local web board over the same folders, for a person to follow and reorder the work. It runs this script for every action, so it adds no rules of its own. It is for people, not agents — never move an artifact because of what the board shows.
+`show <file>` and `list --json` print the same fields as JSON, for a script or a page rather than a person. `scripts/board.mjs` is the one such client that ships with the skill: a local web board over the same folders, for a person to follow the work and move it between statuses. It runs this script for every action, so it adds no rules of its own. The split is fixed — an agent reads the state with `plans.mjs`, a person reads it on the board. Never move an artifact because of what the board shows.
 
 ```sh
 node .agents/skills/task-plans/scripts/board.mjs     # prints the one URL that can write; Ctrl-C to stop
@@ -40,7 +40,7 @@ Run this before any planning or implementation. The first case that matches appl
 - **Trivial, single-step change**: no artifact. Do the work directly.
 - **The user attached or named an artifact**: work from it. Check that its plan still matches the code. If it looks outdated, say so and ask. Move it to `doing/` when you start.
 - **The task continues earlier work, and no artifact is known in this conversation**: run the script, show the user the `doing` list, and ask which artifact it is. Do not guess, and do not create a second one. If the user says none exists, treat it as a new task.
-- **New non-trivial task**: run the script to confirm the task is not already open. If the project keeps `todo/backlog.md`, check it too: the task may already be planned there. Then create the artifact ([Procedure 1](#procedure-1--create-an-artifact)) before touching code or content.
+- **New non-trivial task**: run the script to confirm the task is not already open, in `done/` too: the work may already be finished. Then create the artifact ([Procedure 1](#procedure-1--create-an-artifact)) before touching code or content.
 
 A task is **non-trivial** when any of these hold:
 
@@ -132,7 +132,7 @@ edits:
 - **Optional**: `edits` (only after another author changes the file), `Rationale` (when the approach is not self-evident or rests on investigation a reviewer would otherwise miss), `Notes`.
 - Dates use the 24-hour format: `2026-03-24 14:30`.
 
-`todo/backlog.md` and `todo/scratch.md` belong to the project. `scratch.md` holds stray findings, one short entry each. `backlog.md`, when a project keeps one, is its ordered list of work. The skill does not index artifacts in either file.
+`todo/scratch.md` belongs to the project. It holds stray findings, one short entry each, appended at the end so the newest is last. `plans.mjs` never reads it and the board only shows it, so nothing here indexes artifacts in any file: the folders are the index.
 
 ## Related skills
 

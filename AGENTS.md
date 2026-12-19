@@ -89,6 +89,8 @@ node --test engineering-standards/task-plans/*.test.mjs
 node skills/task-plans/scripts/plans.mjs check
 ```
 
+The board is not a gate and an agent never runs it: `node skills/task-plans/scripts/board.mjs` serves the same folders as a local web page for a person.
+
 Lint the Markdown files you changed, not the whole repository. `actionlint` checks every workflow in `.github/workflows/`. The `node --test` commands run the tests for the scripts that ship inside skills, and need Node 18 or newer. `plans.mjs check` checks this repository's own artifacts. [`.markdownlint.jsonc`](.markdownlint.jsonc) disables the rules this repository breaks by design, with the reason recorded in the file. `profile/README.md` suppresses its intentional inline HTML and emphasis-as-heading rules locally. Never reformat `skills/` to satisfy a lint rule outside a substantive change to that skill.
 
 Before finishing a change to a shipped asset, verify by hand:

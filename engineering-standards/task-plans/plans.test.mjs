@@ -141,9 +141,8 @@ test("new refuses an unknown category, a bad slug, missing options and a file th
   assert.ok(clash.code === 1 && !clash.err.includes("    at "), clash.err);
 });
 
-test("check reports each kind of problem and ignores backlog.md and scratch.md", () => {
+test("check reports each kind of problem and ignores the project file scratch.md", () => {
   const root = repo({
-    "todo/backlog.md": "# Backlog\n",
     "todo/scratch.md": "# Scratch\n",
     "todo/stray.md": FRONT,
     "todo/fixes/2026-01-01-0900-twice.md": FRONT,
@@ -176,8 +175,19 @@ test("check reports each kind of problem and ignores backlog.md and scratch.md",
     'task-plans/doing/fixes/2026-01-02-0900-twice.md: "twice" is open 2 times',
   ];
   for (const line of expected) assert.ok(out.includes(line), `missing: ${line}\n${out}`);
-  assert.ok(!/backlog|scratch|-good\.md/.test(out), out);
+  assert.ok(!/scratch|-good\.md/.test(out), out);
   assert.match(out, /12 problem\(s\) in 12 artifact\(s\)\n$/);
+});
+
+test("check reports a leftover backlog.md as a stray", () => {
+  const root = repo({
+    "todo/backlog.md": "# Backlog\n\n- an item\n",
+    "todo/scratch.md": "# Scratch\n",
+  });
+  const { code, out } = run(root, "check");
+  assert.equal(code, 1);
+  assert.match(out, /^task-plans\/todo\/backlog\.md: not inside a category folder$/m);
+  assert.ok(!/scratch\.md/.test(out), out);
 });
 
 test("check FILE reports only the named artifacts", () => {
@@ -263,7 +273,7 @@ test("check reports a path that still names an artifact's old folder, and check 
   const moved = "2026-01-01-1000-moved.md";
   const root = repo({
     [`done/fixes/${moved}`]: `${FRONT}## Outcome\n\nDone.\n`,
-    "todo/backlog.md": `- See [it](../doing/fixes/${moved}) and ../done/fixes/${moved}.\n`,
+    "todo/scratch.md": `- See [it](../doing/fixes/${moved}) and ../done/fixes/${moved}.\n`,
     "todo/features/2026-01-02-1000-other.md": `${FRONT}Cites ../../done/fixes/${moved} and done/fixes/2025-09-09-0900-another-repo.md.\n`,
   });
   mkdirSync(join(root, "docs"));
@@ -272,12 +282,12 @@ test("check reports a path that still names an artifact's old folder, and check 
   writeFileSync(join(root, "node_modules", "pkg", "README.md"), `task-plans/doing/fixes/${moved}\n`);
   const { code, out } = run(root, "check");
   assert.equal(code, 1);
-  assert.match(out, new RegExp(`^task-plans/todo/backlog\\.md:1: names doing/fixes/${moved}; the artifact is now task-plans/done/fixes/${moved}$`, "m"));
+  assert.match(out, new RegExp(`^task-plans/todo/scratch\\.md:1: names doing/fixes/${moved}; the artifact is now task-plans/done/fixes/${moved}$`, "m"));
   assert.match(out, new RegExp(`^docs/notes\\.md:3: names todo/fixes/${moved}`, "m"));
   assert.match(out, /2 problem\(s\)/);
   const mine = run(root, "check", `task-plans/done/fixes/${moved}`);
   assert.equal(mine.code, 1);
-  assert.match(mine.out, /notes\.md:3:[\s\S]*backlog\.md:1:/);
+  assert.match(mine.out, /notes\.md:3:[\s\S]*scratch\.md:1:/);
   assert.equal(run(root, "check", "task-plans/todo/features/2026-01-02-1000-other.md").code, 0);
 });
 
