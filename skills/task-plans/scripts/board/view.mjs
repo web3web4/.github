@@ -10,6 +10,10 @@ export const FOLDED = { done: 3 };
 // The next steps a card offers as buttons. Dragging and the drawer reach every allowed column.
 export const NEXT = { todo: ["doing"], doing: ["review"], review: ["done", "doing"], done: ["doing"], deferred: ["todo"] };
 export const TITLES = { notes: "notes", todo: "todo", doing: "doing", review: "review", done: "done", deferred: "deferred" };
+// The picker's value for the view across every repository; never a repository id, which has no `*`.
+export const ALL = "*";
+// What the view across repositories shows: the work in flight, the part that needs a person's eye.
+export const OVERVIEW = ["doing", "review"];
 
 /** Where a card may be moved to from `status`; the server enforces the same rule. */
 export function targets(status) {
@@ -72,12 +76,12 @@ export function filtering(ui) {
   return Boolean((ui.q ?? "").trim() || ui.cats?.size || ui.prios?.size || ui.blocked);
 }
 
-/** Consecutive cards of the same priority, so a column can label its lanes. */
-export function lanesOf(cards) {
+/** Consecutive cards with the same priority (or another field), so a column can label its lanes. */
+export function lanesOf(cards, field = "priority") {
   const lanes = [];
   for (const card of cards) {
-    const key = card.priority ?? "none";
-    if (!lanes.length || lanes[lanes.length - 1].priority !== key) lanes.push({ priority: key, cards: [] });
+    const key = card[field] ?? "none";
+    if (!lanes.length || lanes[lanes.length - 1].key !== key) lanes.push({ key, cards: [] });
     lanes[lanes.length - 1].cards.push(card);
   }
   return lanes;
@@ -117,6 +121,25 @@ export function layout(data, ui) {
       togglable: rail || (Boolean(fold) && (items.length > fold || manual !== undefined)),
     };
   });
+}
+
+/**
+ * The view across repositories: `doing` and `review` of each one, each card tagged with its
+ * repository and kept in that repository's order, so a column reads as one lane per repository.
+ */
+export function overview(repos, ui) {
+  return OVERVIEW.map((key) => {
+    const all = repos.flatMap((r) => (r.cards ?? []).filter((c) => c.status === key).map((c) => ({ ...c, repo: r.id })));
+    const items = all.filter((c) => matches(c, ui));
+    return { key, title: TITLES[key], rail: false, open: true, folded: false, hidden: 0, total: all.length, count: items.length, items, lanes: false, byRepo: true, wip: null, togglable: false };
+  });
+}
+
+/** The picker's line for one repository: its id and the work that is open in it. */
+export function repoLabel(r) {
+  const c = r.counts;
+  const parts = c ? [`${c.doing} doing`, `${c.review} review`, c.blocked ? `${c.blocked} blocked` : ""].filter(Boolean) : ["unreadable"];
+  return `${r.id} · ${parts.join(" · ")}${r.writable ? "" : " · read-only"}`;
 }
 
 /** Where a dragged card lands: before the first card whose middle is below the pointer. */

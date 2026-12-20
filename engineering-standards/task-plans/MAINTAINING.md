@@ -71,6 +71,7 @@ The board's page is `scripts/board/`: `view.mjs` is pure and unit-tested in Node
 - **One lock for every write.** `task-plans/.board.lock` (git-ignored) is created with `O_EXCL`, holds the writer's process id, is re-entered inside one process, and is taken over when its process is gone or it is older than 30 seconds. `next --claim` picks and takes a card inside it, so two agents never get the same card.
 - **A held card is never taken away.** Nothing reassigns a card from a slow or stopped agent, because a wrong takeover costs more than waiting. A person frees it ([agents.md](agents.md)).
 - **The board is optional and read through the same code.** Writes need a loopback `Host` and the token from the URL; the page is four static files under a strict content security policy.
+- **One board, many repositories, one set of rules.** Every function in `lib/` takes the `task-plans/` root, so one process serves many trees. It writes only to a repository whose vendored `scripts/lib/` hashes the same as its own, because a different copy may have different rules for the same files. The page names a repository by id; the server maps the id to a root it found at start, never to a path from the request.
 
 ## Changing it
 

@@ -11,6 +11,7 @@
 <body>
 <header>
   <h1>task-plans <span id="live" class="live" title="live: the board follows changes on disk"></span></h1>
+  <select id="repo" aria-label="repository" title="repository ( g )"></select>
   <input type="search" id="q" placeholder="filter: text, slug, owner, category  ( / )" aria-label="filter">
   <nav class="chips" id="cats" aria-label="category"></nav>
   <nav class="chips" id="prios" aria-label="priority"></nav>
@@ -18,12 +19,12 @@
   <button type="button" id="clear" hidden>clear filters</button>
   <span class="spacer"></span>
   <button type="button" id="new" class="w primary" title="new card (n)">+ new card</button>
-  <button type="button" id="stats-btn">stats</button>
-  <button type="button" id="validate">validate</button>
+  <button type="button" id="stats-btn" class="repo-only">stats</button>
+  <button type="button" id="validate" class="repo-only">validate</button>
 </header>
 <p class="meta counts" id="counts"></p>
 <main class="board" id="board"></main>
-<details id="logbox"><summary>plans.mjs check</summary><pre id="log"></pre></details>
+<details id="logbox" class="repo-only"><summary>plans.mjs check</summary><pre id="log"></pre></details>
 <aside id="drawer" data-open="false" aria-label="card"><div id="dhead"></div><div id="dbody"></div></aside>
 <dialog id="new-dialog" aria-labelledby="new-title">
   <form id="new-form">

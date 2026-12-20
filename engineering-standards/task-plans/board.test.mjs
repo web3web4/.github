@@ -3,7 +3,7 @@
 // board/view.mjs, which has no DOM and is imported here directly. Not shipped to consumers.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request, createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,9 +24,17 @@ after(() => {
   made.forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 });
 
-function tree(files = {}, prefix = "board-test-") {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-  made.push(dir);
+// A repository as a consumer has it: the tree, and the same skill vendored, so the board may write.
+function tree(files = {}, prefix = "board-test-", { parent = null, name = null, skill = true } = {}) {
+  let dir;
+  if (parent) {
+    dir = join(parent, name);
+    mkdirSync(dir);
+  } else {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+    made.push(dir);
+  }
+  if (skill) cpSync(join(SCRIPTS, "lib"), join(dir, ".agents/skills/task-plans/scripts/lib"), { recursive: true });
   for (const status of ["todo", "doing", "review", "done"]) {
     for (const category of ["features", "fixes"]) mkdirSync(join(dir, "task-plans", status, category), { recursive: true });
   }
@@ -35,7 +43,8 @@ function tree(files = {}, prefix = "board-test-") {
 }
 
 async function serve(dir, options = {}) {
-  const server = createServer(createApp(join(dir, "task-plans"), { token: TOKEN, name: "tester", ...options }));
+  const roots = [dir].flat().map((d) => join(d, "task-plans"));
+  const server = createServer(createApp(roots, { token: TOKEN, name: "tester", ...options }));
   servers.push(server);
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -127,14 +136,61 @@ test("GET /api/board returns the cards in board order, the categories, the notes
   assert.match(json.version, /^[0-9a-f]{16}$/);
 });
 
-test("the version changes when an agent changes the tree, so the page can follow", async () => {
+test("the version and the counts change when an agent changes the tree, so the page can follow", async () => {
   const dir = tree({ "todo/fixes/2026-01-01-1000-a.md": FRONT });
   const { call } = await serve(dir);
-  const first = (await call("/api/version")).json.version;
+  const repo = async () => (await call("/api/repos")).json.repos[0];
+  const first = await repo();
+  assert.deepEqual(first.counts, { todo: 1, doing: 0, review: 0, blocked: 0 });
   spawnSync(process.execPath, [join(SCRIPTS, "plans.mjs"), "move", "a", "doing"], { cwd: dir });
-  const second = (await call("/api/version")).json.version;
-  assert.notEqual(first, second);
-  assert.equal((await call("/api/version")).json.version, second, "nothing changed, nothing new");
+  const second = await repo();
+  assert.notEqual(first.version, second.version);
+  assert.deepEqual(second.counts, { todo: 0, doing: 1, review: 0, blocked: 0 });
+  assert.equal((await repo()).version, second.version, "nothing changed, nothing new");
+});
+
+test("one board serves many repositories by id: reads and writes go to the named one only", async () => {
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), "board-many-")));
+  made.push(parent);
+  const a = tree({ "todo/fixes/2026-01-01-1000-a.md": FRONT }, "", { parent, name: "alpha" });
+  const b = tree({ "todo/fixes/2026-01-01-1000-b.md": FRONT }, "", { parent, name: "beta" });
+  const twin = join(parent, "other");
+  mkdirSync(twin);
+  const c = tree({ "doing/fixes/2026-01-01-1000-c.md": FRONT }, "", { parent: twin, name: "alpha" });
+  const { call } = await serve([a, b, c, a]);
+  const listed = (await call("/api/repos")).json;
+  assert.equal(listed.start, "alpha");
+  assert.deepEqual(listed.repos.map((r) => [r.id, r.path, r.writable]), [["alpha", a, true], ["beta", b, true], ["alpha-2", c, true]], "a twin folder name gets a suffix, a repeated root is listed once");
+  assert.deepEqual((await call("/api/board?repo=beta")).json.cards.map((c) => c.slug), ["b"]);
+  assert.deepEqual((await call("/api/board")).json.cards.map((c) => c.slug), ["a"], "no repo: the first one");
+  const moved = await call("/api/move", { repo: "beta", path: "task-plans/todo/fixes/2026-01-01-1000-b.md", status: "doing" });
+  assert.equal(moved.status, 200, moved.text);
+  assert.ok(existsSync(join(b, "task-plans/doing/fixes/2026-01-01-1000-b.md")));
+  assert.ok(existsSync(join(a, "task-plans/todo/fixes/2026-01-01-1000-a.md")), "the other repository is untouched");
+  assert.equal((await call("/api/board?repo=gamma")).status, 404);
+  assert.equal((await call("/api/move", { repo: b, path: "task-plans/doing/fixes/2026-01-01-1000-b.md", status: "todo" })).status, 404, "a path is not an id");
+  const all = (await call("/api/overview")).json.repos;
+  assert.deepEqual(all.map((r) => [r.id, r.cards.map((x) => x.slug)]), [["alpha", []], ["beta", ["b"]], ["alpha-2", ["c"]]], "the overview holds doing and review only");
+});
+
+test("a repository with another copy of the skill is read-only until it has the same one", async () => {
+  const dir = tree({ "todo/fixes/2026-01-01-1000-a.md": FRONT }, "board-old-", { skill: false });
+  const { call } = await serve(dir);
+  const bare = (await call("/api/repos")).json.repos[0];
+  assert.deepEqual([bare.writable, bare.reason], [false, "it has no task-plans skill with the board scripts"]);
+  assert.equal((await call("/api/board")).status, 200, "reading still works");
+  const lib = join(dir, ".agents/skills/task-plans/scripts/lib");
+  cpSync(join(SCRIPTS, "lib"), lib, { recursive: true });
+  appendFileSync(join(lib, "ops.mjs"), "// another version\n");
+  const old = (await call("/api/board")).json;
+  assert.equal(old.writable, false);
+  assert.match(old.reason, /differs from this board's: run npx skills update/);
+  const refused = await call("/api/move", { path: "task-plans/todo/fixes/2026-01-01-1000-a.md", status: "doing" });
+  assert.equal(refused.status, 403);
+  assert.match(refused.json.error, /is read-only: its task-plans skill differs/);
+  assert.ok(existsSync(join(dir, "task-plans/todo/fixes/2026-01-01-1000-a.md")));
+  cpSync(join(SCRIPTS, "lib", "ops.mjs"), join(lib, "ops.mjs"));
+  assert.equal((await call("/api/move", { path: "task-plans/todo/fixes/2026-01-01-1000-a.md", status: "doing" })).status, 200, "updated: writable without a restart");
 });
 
 test("POST /api/move moves, places next to a card, records the board's name, and refuses review/ without an Outcome", async () => {
@@ -252,28 +308,84 @@ test("GET /api/stats and /api/check answer read-only, and a malformed body is 40
   assert.equal((await call("/api/nope")).status, 404);
 });
 
-test("the started board prints the one URL that writes, from a folder with a space, and --help stays short", async () => {
-  const dir = tree({}, "board test ");
-  const child = spawn(process.execPath, [BOARD, "--port", "0", "--name", "Ann", "--wip", "3"], { cwd: join(dir, "task-plans", "todo") });
-  const url = await new Promise((done, fail) => {
+// Starts board.mjs as a process and waits for the URL it prints.
+const children = [];
+after(() => children.forEach((child) => child.kill()));
+function launch(args, cwd, config) {
+  const env = { ...process.env, XDG_CONFIG_HOME: config ?? join(cwd, ".no-config") };
+  const child = spawn(process.execPath, [BOARD, ...args], { cwd, env });
+  children.push(child);
+  return new Promise((done, fail) => {
     let out = "";
+    let err = "";
+    child.stderr.on("data", (chunk) => (err += chunk));
     child.stdout.on("data", (chunk) => {
       out += chunk;
-      const m = /open {2}(http:\/\/127\.0\.0\.1:\d+\/#[0-9a-f]{32})/.exec(out);
-      if (m) done(m[1]);
+      const m = /open {2}(http:\/\/127\.0\.0\.1:(\d+)\/#[0-9a-f]{32})/.exec(out);
+      if (m) done({ url: m[1], port: Number(m[2]), out, err, child });
     });
-    child.on("exit", () => fail(new Error(out)));
+    child.on("exit", (code) => fail(new Error(`exit ${code}\n${out}${err}`)));
   });
-  try {
-    const board = await (await fetch(new URL("/api/board", url))).json();
-    assert.equal(board.by, "Ann");
-    assert.equal(board.wip, 3);
-  } finally {
-    child.kill();
-  }
+}
+
+const repoIds = async (url) => (await (await fetch(new URL("/api/repos", url))).json()).repos.map((r) => r.id);
+
+test("the started board prints the one URL that writes, from a folder with a space, and --help stays short", async () => {
+  const dir = tree({}, "board test ");
+  const { url } = await launch(["--port", "0", "--name", "Ann", "--wip", "3", "--no-scan"], join(dir, "task-plans", "todo"));
+  const board = await (await fetch(new URL("/api/board", url))).json();
+  assert.equal(board.by, "Ann");
+  assert.equal(board.wip, 3);
   const help = spawnSync(process.execPath, [BOARD, "--help"], { encoding: "utf8" }).stdout;
   assert.ok(help.trim().split("\n").length <= 25);
-  for (const args of [["--port", "x"], ["--wip", "0"], ["--nope"]]) assert.equal(spawnSync(process.execPath, [BOARD, ...args], { cwd: dir }).status, 2, args.join(" "));
+  for (const args of [["--port", "x"], ["--wip", "0"], ["--nope"], ["--repo"], ["--repo", join(dir, "nowhere")]]) {
+    assert.equal(spawnSync(process.execPath, [BOARD, ...args], { cwd: dir }).status, 2, args.join(" "));
+  }
+});
+
+test("the board shows its sibling folders with a tree, every --repo, and the remembered ones", async () => {
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), "board-scan-")));
+  made.push(parent);
+  const config = join(parent, ".config");
+  const a = tree({}, "", { parent, name: "a" });
+  tree({}, "", { parent, name: "b" });
+  mkdirSync(join(parent, "c"));
+  tree({}, "", { parent, name: ".hidden" });
+  const away = tree({}, "board-away-");
+  const old = tree({}, "board-old-", { skill: false });
+  const { url, out } = await launch(["--port", "0"], a, config);
+  assert.deepEqual(await repoIds(url), ["a", "b"], "the start first, then the siblings with a tree; no hidden folder");
+  const { url: flagged } = await launch(["--port", "0", "--no-scan", "--repo", away], a, config);
+  assert.deepEqual(await repoIds(flagged), ["a", away.split("/").pop()]);
+  assert.match(out, /2 repositories:\n {2}a {2}/);
+
+  const run = (args) => spawnSync(process.execPath, [BOARD, ...args], { cwd: a, env: { ...process.env, XDG_CONFIG_HOME: config }, encoding: "utf8" });
+  assert.equal(run(["--add", join(old, "task-plans", "todo")]).status, 0, "a folder inside the repository names it");
+  assert.equal(run(["--add", old]).stdout.trim(), `${old} is already in ${join(config, "task-plans", "repos")}`);
+  assert.equal(run(["--add", join(parent, "c")]).status, 2);
+  const gone = tree({}, "board-gone-");
+  run(["--add", gone]);
+  rmSync(gone, { recursive: true });
+  const { url: remembered, out: said, err } = await launch(["--port", "0", "--no-scan"], a, config);
+  assert.deepEqual(await repoIds(remembered), ["a", old.split("/").pop()]);
+  assert.match(said, /read-only: it has no task-plans skill/);
+  assert.match(err, /skipped .*board-gone-.* no task-plans\/ there/);
+  assert.equal(run(["--remove", old]).status, 0);
+  assert.equal(run(["--remove", old]).status, 1, "not remembered");
+  assert.equal(readFileSync(join(config, "task-plans", "repos"), "utf8"), `${gone}\n`);
+});
+
+test("without --port a busy port falls through to the next one; a given busy port is an error", async () => {
+  const dir = tree();
+  const blocker = createServer();
+  servers.push(blocker);
+  // A board someone already runs on 8765 blocks it just as well; then there is nothing to hold.
+  await new Promise((done) => blocker.once("error", done).listen(8765, "127.0.0.1", done));
+  const { port } = await launch(["--no-scan"], dir);
+  assert.ok(port > 8765 && port <= 8775, String(port));
+  const taken = spawnSync(process.execPath, [BOARD, "--no-scan", "--port", "8765"], { cwd: dir, encoding: "utf8", timeout: 5000 });
+  assert.equal(taken.status, 1);
+  assert.match(taken.stderr, /Port 8765 is in use/);
 });
 
 // ------------------------------------------------------------------ the page's view model
@@ -320,7 +432,7 @@ test("priority and blocked filters, lanes, ages, targets and the drop position",
   const cards = [card("todo", "a", { priority: "critical" }), card("todo", "b", { priority: "critical", blocked: "why" }), card("todo", "c"), card("todo", "d", { waitingOn: [{}] })];
   assert.deepEqual(cards.filter((c) => view.matches(c, ui({ prios: new Set(["none"]) }))).map((c) => c.slug), ["c", "d"]);
   assert.deepEqual(cards.filter((c) => view.matches(c, ui({ blocked: true }))).map((c) => c.slug), ["b", "d"]);
-  assert.deepEqual(view.lanesOf(cards).map((l) => [l.priority, l.cards.length]), [["critical", 2], ["none", 2]]);
+  assert.deepEqual(view.lanesOf(cards).map((l) => [l.key, l.cards.length]), [["critical", 2], ["none", 2]]);
   assert.equal(view.layout({ cards: [card("done", "x", { priority: "high" })] }, ui()).find((c) => c.key === "done").lanes, false);
 
   const now = new Date(2026, 0, 11, 12, 0);
@@ -347,4 +459,19 @@ test("the Markdown preview escapes HTML, opens only http(s) links, and shows a r
   assert.match(html, /<span>file<\/span> <code>\.\.\/a\.md<\/code>/);
   assert.match(html, /<pre><code>&lt;script&gt;\n<\/code><\/pre>/);
   assert.doesNotMatch(html, /href="javascript/);
+});
+
+test("the view across repositories shows doing and review, one lane per repository, and filters like the board", () => {
+  const repos = [
+    { id: "one", cards: [card("doing", "a"), card("review", "b", { blocked: "why" })] },
+    { id: "two", cards: [card("doing", "c")] },
+  ];
+  const columns = view.overview(repos, ui());
+  assert.deepEqual(columns.map((c) => c.key), ["doing", "review"]);
+  assert.deepEqual(col(columns, "doing").items.map((c) => [c.repo, c.slug]), [["one", "a"], ["two", "c"]]);
+  assert.deepEqual(view.lanesOf(col(columns, "doing").items, "repo").map((l) => l.key), ["one", "two"]);
+  assert.deepEqual(view.overview(repos, ui({ blocked: true })).map((c) => c.count), [0, 1]);
+  assert.equal(view.repoLabel({ id: "one", writable: true, counts: { doing: 2, review: 1, blocked: 0 } }), "one · 2 doing · 1 review");
+  assert.equal(view.repoLabel({ id: "old", writable: false, counts: { doing: 0, review: 0, blocked: 1 } }), "old · 0 doing · 0 review · 1 blocked · read-only");
+  assert.equal(view.repoLabel({ id: "broken", writable: true }), "broken · unreadable");
 });

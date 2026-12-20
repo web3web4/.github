@@ -1,6 +1,7 @@
 // The board page: draws what view.mjs lays out and sends every change to the server, which runs the
 // same functions as plans.mjs. The page keeps no rule of its own beyond which buttons to offer.
 import {
+  ALL,
   COLUMNS,
   NEXT,
   PRIORITIES,
@@ -13,6 +14,8 @@ import {
   lanesOf,
   layout,
   md,
+  overview,
+  repoLabel,
   stripFront,
   targets,
 } from "./view.mjs";
@@ -28,16 +31,23 @@ let data = { cards: [], categories: [], notes: { entries: [] }, version: "" };
 let drawer = null; // { path, file, card, editing }
 let dragging = null; // { path, status }
 let promoting = null; // { n, sha } while the new-card dialog promotes a note
+// The repository on screen, by id, or ALL. Null until the server names the one it started in.
+let repo = new URLSearchParams(location.search).get("repo");
+let repos = []; // what GET /api/repos says about each repository
 
-if (!token) document.body.classList.add("ro");
+const isAll = () => repo === ALL;
+const canWrite = () => Boolean(token) && data.writable === true;
+// Hidden until the server says this repository may be written, so no write control flashes up.
+document.body.classList.add("ro");
 
 async function api(path, body) {
   const init = { headers: { "x-token": token } };
+  const one = repo && !isAll();
   if (body !== undefined) {
     init.method = "POST";
     init.headers["content-type"] = "application/json";
-    init.body = JSON.stringify(body);
-  }
+    init.body = JSON.stringify(one ? { ...body, repo } : body);
+  } else if (one) path += `${path.includes("?") ? "&" : "?"}repo=${encodeURIComponent(repo)}`;
   const res = await fetch(path, init);
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(payload.error || res.statusText), { status: res.status });
@@ -53,7 +63,7 @@ function toast(text, tone = "") {
 }
 
 function fail(error) {
-  if (error.status === 403) return toast("Read-only: open the exact URL the terminal printed, #token included.", "bad");
+  if (error.status === 403 && !token) return toast("Read-only: open the exact URL the terminal printed, #token included.", "bad");
   toast(error.message || String(error), "bad");
   if (error.status !== 409) return;
   // A refresh would replace the editor and lose the text being written; warn instead.
@@ -64,8 +74,64 @@ function fail(error) {
 // ---------------------------------------------------------------- loading and live refresh
 
 async function load() {
-  data = await api("/api/board");
+  const want = repo;
+  let next;
+  if (isAll()) {
+    const { repos: trees } = await api("/api/overview");
+    const broken = trees.filter((t) => t.error).map((t) => `${t.id}: ${t.error}`);
+    next = { cards: trees.flatMap((t) => t.cards.map((c) => ({ ...c, repo: t.id }))), trees, categories: [], notes: { entries: [] }, version: versionOfAll(), writable: false, broken };
+  } else next = await api("/api/board");
+  // The person may have picked another repository while this one loaded.
+  if (want !== repo) return;
+  data = next;
   render();
+}
+
+const versionOfAll = () => repos.map((r) => `${r.id}:${r.version ?? r.error}`).join(" ");
+
+async function loadRepos() {
+  const r = await api("/api/repos");
+  repos = r.repos;
+  if (repo === null || (!isAll() && !repos.some((x) => x.id === repo))) {
+    if (repo !== null) toast(`No repository "${repo}" on this board; showing ${r.start}.`, "warn");
+    repo = r.start;
+    history.replaceState(null, "", `?repo=${encodeURIComponent(repo)}${location.hash}`);
+  }
+  renderPicker();
+}
+
+function renderPicker() {
+  const pick = $("repo");
+  document.body.classList.toggle("one", repos.length < 2);
+  const sum = (k) => repos.reduce((n, r) => n + (r.counts?.[k] ?? 0), 0);
+  const options = [
+    `<option value="${ALL}">all repositories · ${sum("doing")} doing · ${sum("review")} review</option>`,
+    ...repos.map((r) => `<option value="${esc(r.id)}" title="${esc(r.path)}${r.reason ? ` (read-only: ${esc(r.reason)})` : ""}">${esc(repoLabel(r))}</option>`),
+  ].join("");
+  // Rebuilding an open select closes it under the pointer; only rebuild when a line changed.
+  if (pick.dataset.options !== options) {
+    pick.innerHTML = options;
+    pick.dataset.options = options;
+  }
+  pick.value = repo;
+}
+
+async function selectRepo(id) {
+  if (id === repo) return;
+  repo = id;
+  history.pushState(null, "", `?repo=${encodeURIComponent(id)}${location.hash}`);
+  await showRepo();
+}
+
+async function showRepo() {
+  closeDrawer();
+  Object.assign(ui, { q: "", blocked: false });
+  ui.cats.clear();
+  ui.prios.clear();
+  ui.manual.clear();
+  $("q").value = "";
+  renderPicker();
+  await load();
 }
 
 async function refresh(force = false) {
@@ -79,10 +145,12 @@ const signature = (c) => JSON.stringify([c.path, c.sha, c.priority, c.owner, c.r
 let pollFailed = false;
 async function poll() {
   try {
-    const { version } = await api("/api/version");
+    repos = (await api("/api/repos")).repos;
+    renderPicker();
     if (pollFailed) toast("Board server is back.");
     pollFailed = false;
     $("live").className = "live on";
+    const version = isAll() ? versionOfAll() : repos.find((r) => r.id === repo)?.version;
     if (version !== data.version && !dragging && !document.querySelector("dialog[open]")) {
       await load();
       // Follow the card by its file name: an agent may have moved it to another column.
@@ -107,7 +175,12 @@ async function poll() {
 // ---------------------------------------------------------------- board
 
 function render() {
-  const columns = layout(data, ui);
+  // Between picking "all repositories" and its data arriving, there is nothing to draw yet.
+  if (isAll() && !data.trees) return;
+  const columns = isAll() ? overview(data.trees, ui) : layout(data, ui);
+  document.body.classList.toggle("ro", !canWrite());
+  document.body.classList.toggle("all", isAll());
+  document.title = `${isAll() ? "all repositories" : repo} · task-plans`;
   // A redraw replaces the note box; keep what is being typed in it, and the focus.
   const typing = $("note-text");
   const draft = typing?.value ?? "";
@@ -119,7 +192,11 @@ function render() {
     .filter((c) => c.key !== "notes")
     .map((c) => `${c.title} ${c.wip ? `${c.total}/${c.wip.limit}` : c.total}`)
     .join("  ·  ");
-  $("counts").textContent = counts + (token ? "" : "  ·  read-only");
+  let mode = "";
+  if (isAll()) mode = `  ·  across ${data.trees.length} repositories${data.broken.length ? `  ·  unreadable: ${data.broken.join("; ")}` : ""}`;
+  else if (!token) mode = "  ·  read-only";
+  else if (!data.writable) mode = `  ·  read-only: ${data.reason}`;
+  $("counts").textContent = counts + mode;
   renderChips();
 }
 
@@ -133,9 +210,13 @@ function column(c) {
   let body;
   if (c.key === "notes") body = notesBody(c);
   else if (!c.items.length) body = c.open ? `<p class=empty>${filtering(ui) ? "no match" : "empty"}</p>` : "";
-  else if (c.lanes) {
+  else if (c.byRepo) {
+    body = lanesOf(c.items, "repo")
+      .map((lane) => `<p class="lane repo">${esc(lane.key)}</p>${lane.cards.map(card).join("")}`)
+      .join("");
+  } else if (c.lanes) {
     body = lanesOf(c.items)
-      .map((lane) => `<p class="lane p-${lane.priority.toLowerCase()}">${lane.priority === "none" ? "no priority" : lane.priority}</p>${lane.cards.map(card).join("")}`)
+      .map((lane) => `<p class="lane p-${lane.key.toLowerCase()}">${lane.key === "none" ? "no priority" : lane.key}</p>${lane.cards.map(card).join("")}`)
       .join("");
   } else body = c.items.map(card).join("");
   const more = c.folded ? `<button type=button class=more data-col=${c.key}>show ${c.hidden} more</button>` : "";
@@ -163,7 +244,8 @@ function card(c) {
     ? `<div class=plan><meter min=0 max=${c.stepsTotal} value=${c.stepsDone}></meter><span>${c.stepsDone}/${c.stepsTotal}</span></div>`
     : "";
   const moves = (NEXT[c.status] ?? []).map((to) => `<button type=button data-act=move data-to=${to}>${to}</button>`).join("");
-  return `<article class=card data-path="${esc(c.path)}" data-status=${c.status} draggable=${token ? "true" : "false"}>
+  const where = c.repo ? ` data-repo="${esc(c.repo)}"` : "";
+  return `<article class=card data-path="${esc(c.path)}" data-status=${c.status}${where} draggable=${canWrite() ? "true" : "false"}>
     ${flags ? `<div class=flags>${flags}</div>` : ""}
     <button type=button class=title data-act=open>${esc(c.summary || c.slug)}</button>
     <div class=meta>${meta}</div>${plan}
@@ -240,7 +322,7 @@ async function openDrawer(path, { keepScroll = false } = {}) {
     .map((d) => `<li><button type=button class=link data-goto="${esc(d.path)}">${esc(d.summary)}</button> <span class=meta>${esc(d.status)}</span></li>`)
     .join("");
   const steps = c.steps
-    .map((s) => `<li><label><input type=checkbox data-n=${s.n}${s.done ? " checked" : ""}${token ? "" : " disabled"}> <span class=${s.done ? "done-step" : ""}>${inline(s.text)}</span></label></li>`)
+    .map((s) => `<li><label><input type=checkbox data-n=${s.n}${s.done ? " checked" : ""}${canWrite() ? "" : " disabled"}> <span class=${s.done ? "done-step" : ""}>${inline(s.text)}</span></label></li>`)
     .join("");
   const born = c.moves[0] && !c.moves[0].from ? c.moves[0] : null;
   const history = [
@@ -317,11 +399,18 @@ async function orderCard(how) {
   await refresh(true);
 }
 
+// A card in the view across repositories opens in its own repository, where it can be changed.
+async function openCard(el) {
+  const card = el.closest(".card[data-path]");
+  if (card.dataset.repo) await selectRepo(card.dataset.repo);
+  return openDrawer(card.dataset.path);
+}
+
 async function act(name, el) {
   const path = el.closest("[data-path]")?.dataset.path ?? drawer?.path;
   switch (name) {
     case "open":
-      return openDrawer(path);
+      return openCard(el);
     case "close":
       return closeDrawer();
     case "move": {
@@ -450,7 +539,7 @@ document.addEventListener("click", (e) => {
   const button = t.closest("button[data-act]");
   if (button) return act(button.dataset.act, button).catch(fail);
   const cardEl = t.closest(".card[data-path]");
-  if (cardEl && !t.closest("input,select,textarea,a")) return openDrawer(cardEl.dataset.path).catch(fail);
+  if (cardEl && !t.closest("input,select,textarea,a")) return openCard(cardEl).catch(fail);
 });
 
 document.addEventListener("change", async (e) => {
@@ -489,6 +578,11 @@ document.addEventListener("submit", async (e) => {
   }
 });
 
+$("repo").addEventListener("change", (e) => selectRepo(e.target.value).catch(fail));
+window.addEventListener("popstate", () => {
+  repo = new URLSearchParams(location.search).get("repo") ?? repo;
+  showRepo().catch(fail);
+});
 $("q").addEventListener("input", (e) => {
   ui.q = e.target.value;
   render();
@@ -531,9 +625,12 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !typing) {
     e.preventDefault();
     $("q").focus();
-  } else if (e.key === "n" && !typing && token && !e.metaKey && !e.ctrlKey) {
+  } else if (e.key === "n" && !typing && canWrite() && !e.metaKey && !e.ctrlKey) {
     e.preventDefault();
     openNewDialog();
+  } else if (e.key === "g" && !typing && repos.length > 1 && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault();
+    $("repo").focus();
   } else if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
     if (drawer?.editing) return;
     if (drawer) closeDrawer();
@@ -570,7 +667,7 @@ function dropColumn(e) {
 
 document.addEventListener("dragstart", (e) => {
   const el = e.target.closest?.(".card[data-path]");
-  if (!el || !token) return;
+  if (!el || !canWrite()) return;
   dragging = { path: el.dataset.path, status: el.dataset.status };
   e.dataTransfer.setData("text/plain", el.dataset.path);
   e.dataTransfer.effectAllowed = "move";
@@ -621,5 +718,7 @@ document.addEventListener("drop", async (e) => {
   }
 });
 
-load().catch(fail);
+loadRepos()
+  .then(load)
+  .catch(fail);
 setInterval(poll, 2500);

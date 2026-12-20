@@ -17,6 +17,10 @@ button.primary { background: #1d2a3a; border-color: var(--todo); }
 button.small { font-size: .72rem; padding: .05rem .4rem; }
 :focus-visible { outline: 2px solid var(--todo); outline-offset: 1px; }
 .spacer { flex: 1; }
+#repo { max-width: 18rem; font-weight: 600; }
+.one #repo { display: none; }
+/* The view across repositories only reads: what acts on one repository is hidden there. */
+.all .repo-only { display: none !important; }
 .meta { font-size: .76rem; color: var(--dim); margin: 0; }
 .counts { padding: .3rem .9rem 0; }
 .empty { color: var(--dim); font-size: .82rem; padding: .2rem .3rem; margin: 0; }
@@ -43,6 +47,7 @@ button.colhead:hover { background: #222b34; }
 .wip.over { color: var(--bad); border-color: var(--bad); }
 .caret { margin-left: auto; }
 .lane { font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: .5rem .2rem .25rem; border-bottom: 1px solid var(--line); }
+.lane.repo { color: var(--fg); text-transform: none; letter-spacing: 0; font-size: .74rem; font-weight: 600; }
 .lane.p-critical { color: var(--critical); } .lane.p-high { color: var(--high); } .lane.p-medium { color: var(--medium); } .lane.p-low { color: var(--low); }
 .more { width: 100%; font-size: .76rem; color: var(--dim); background: none; border-style: dashed; }
 
@@ -131,4 +136,5 @@ dialog form > label { margin-bottom: .5rem; }
   .col.rail:not(.open) > h2 { writing-mode: horizontal-tb; min-height: 0; margin: .1rem .2rem; }
   .col.rail:not(.open) .caret { margin: 0 0 0 auto; }
   #drawer { width: 100%; }
+  #repo { max-width: 100%; flex: 1 1 100%; }
 }
