@@ -1,0 +1,168 @@
+---
+created: 2026-12-20 09:07
+created_by: 'Copilot SDK in VS Code (Claude)'
+summary: 'Rewrite task-plans as a kanban: review column, board state file (priority, order, blocked, owner, depends, moves), next, notes, stats, and a modular board'
+issue:
+pr:
+edits:
+  - date: 2026-12-20 10:50
+    author: 'Copilot SDK in VS Code (Claude Sonnet)'
+  - date: 2026-12-20 13:50
+    author: 'Copilot SDK in VS Code'
+---
+
+## Context
+
+The user asked for the `task-plans` skill to become a full kanban-style system for following up and managing tasks, with a full rewrite of the skill and both scripts.
+
+Real use shows what is missing. `web3web4/privaticai` invented `[P0]`…`[P3]` priority tags and a hand-ordered list inside `todo/scratch.md`, because cards have no priority and no order; the board then reverses that file and breaks the order. Nothing says "this card waits on you". Nothing records when a card moved, so there is no age, cycle time or throughput. A person cannot create a card, reorder the queue, add a Plan item, or edit a file from the board, and the board does not see an agent's move until a manual reload. Work that an agent calls finished goes straight to `done/`, so a person has no column for "finished, not yet accepted".
+
+Decisions taken with the user:
+
+- A `review` column between `doing` and `done`. The agent that did the work reviews it itself before moving it on; a person or another agent accepts it into `done/`.
+- Management fields (priority, order, blocked, owner, depends, move history) live in a separate file, not in the artifact, because they help pick and manage work and cost context while doing it.
+- The board gains: create a card, edit the whole file, drag to reorder and to change priority, add and promote notes, live refresh, a stats panel, add a Plan item.
+- `plans.mjs next` returns the top of the person's ordered queue; an agent uses it only when the user says to take the next one.
+- No dependency unless it pays for itself; organise the code into modules.
+- Consumers (`privaticai`, `AnalyzicAI.ai`) are not changed in this task.
+
+## Plan
+
+### Model
+
+- [x] Columns: `todo`, `doing`, `review`, `done`, plus `todo/deferred/`. The folder stays the status; existing artifacts stay valid with no migration.
+- [x] `task-plans/board.json`: one pretty-printed JSON object keyed by artifact file name (stable across moves, even a plain `mv`), sorted by file name. Fields: `priority` (`critical`, `high`, `medium`, `low`, or none), `rank` (integer, gaps of 1000), `owner`, `blocked` (reason), `depends` (file names), `moves` (`at`, `from`, `to`, `by`). A consumer lists it in `.prettierignore` so no formatter rewrites it.
+- [x] Column order: priority, then rank, then oldest first; `done` newest finished first.
+- [x] Moving into `review/` or `done/` is refused while `## Outcome` is empty: nothing moves, so nothing is left half-done.
+
+### Code layout (no dependency)
+
+- [x] `scripts/lib/`: `tree.mjs` (root, folders, artifacts, paths), `markdown.mjs` (frontmatter, sections, steps, summary), `state.mjs` (board.json, order, moves), `notes.mjs` (todo/notes.md), `check.mjs`, `stats.mjs`, `ops.mjs` (every command as a typed function).
+- [x] `scripts/plans.mjs`: argument parsing and printing only. `--help` 25 lines or fewer.
+- [x] `scripts/board.mjs`: HTTP server that calls the same `ops.mjs` functions in-process, so the board and the command line cannot disagree. Serves a fixed list of its own asset files, never a repository file.
+- [x] `scripts/board/`: `index.html`, `board.css`, `view.mjs` (pure: filter, sort, columns, ages, Markdown renderer; unit-tested in Node), `app.mjs` (DOM, events, drag, polling).
+- [x] ESLint-clean under a consumer's rules (`eqeqeq`, `prefer-const`, `no-empty`, `no-unused-vars`), because consumers lint `.agents/skills/`.
+
+### Commands
+
+- [x] Keep `list`, `show`, `new`, `move`, `edit`, `step`, `check`; `list` adds `review` and marks priority and blocked.
+- [x] New: `set` (priority, owner, blocked, depends), `order` (before, after, top, bottom), `step PATH add TEXT`, `write` (whole file from stdin), `next`, `stats`, `notes` (list, add, drop, promote).
+- [x] `--sha` on every content write; exit 3 when the file changed since it was read and nothing was written.
+- [x] `check`: `review/` needs an Outcome like `done/`; `board.json` parses, names artifacts, uses valid values; `depends` names an artifact.
+
+### Board
+
+- [x] Columns notes, todo, doing (WIP limit with `--wip`), review, done (folded), deferred (rail). Priority lanes, drag to reorder and across lanes, drag across columns.
+- [x] Card: priority, summary, category, age in column, Plan progress, owner, blocked, waiting on dependencies, issue, pr.
+- [x] Drawer: move buttons, board fields, frontmatter fields, Plan with add, move history, file preview with an edit mode guarded by sha.
+- [x] New-card dialog; notes add, drop and promote; stats panel; validate; live refresh by polling a version fingerprint; `/`, `n`, `Esc`; phone layout.
+
+### Process, docs, tests
+
+- [x] `SKILL.md` rewritten around the kanban: columns, board state, Procedure 0 (name kept: the template and consumers cite it), create, move, implement, self-review into `review/`, accept into `done/`, `next`. Template in step with `new`.
+- [x] `engineering-standards/task-plans/`: `plans.test.mjs` and `board.test.mjs` rewritten; `README.md` and `board.md` rewritten; screenshots re-shot from a fresh fixture.
+- [x] Adoption: `AGENTS-template.md` (statuses, the `review` hand-over), `AGENTS-init.md` (scaffold `review/`), `prompts.md` checked; this repository's `AGENTS.md` and `engineering-standards/README.md`.
+- [x] Gates: `node --test engineering-standards/task-plans/*.test.mjs`, `plans.mjs check`, markdownlint on changed Markdown, `actionlint`, ESLint compatibility run, a browser pass over the board.
+
+### Fresh-eyes review and unattended agents
+
+Added after the user asked for a second review of all the work, and for agents to be able to work the board with no person at it.
+
+- [x] Bug: returning a card from `review` to `doing` made the reviewer its owner. Taking a card from `todo/` or `deferred/` makes the mover the owner; a returned or reopened card keeps its author.
+- [x] Bug: nothing serialised writes, so two agents writing `board.json` or `todo/notes.md` at once could lose a change. Every write now runs under `lib/lock.mjs`: an `O_EXCL` lock file holding the writer's PID, re-entrant inside one process, taken over when its process is gone or it is older than 30 s. `task-plans/.board.lock` is git-ignored so a lock left by a crash never reaches another clone.
+- [x] Bug: `set --depends` accepted a loop, so two cards waited for each other forever. It is refused.
+- [x] Bug: a slug that also names a folder in the working directory (`docs`) was taken as a path and rejected. Only a file counts as a path.
+- [x] Bug: the drawer re-sent every board field on save, overwriting what an agent had set meanwhile, and failed once a dependency was in `done/` (a done card's slug no longer resolves). It sends only the changed fields, and shows a done dependency by its file name.
+- [x] Bug: a live refresh wiped a note being typed, closed the drawer when an agent moved its card, and ignored changes to board fields. The note box keeps its text and focus, the drawer follows its card by file name and redraws on any change, except while a drawer field is being typed in.
+- [x] `next` for unattended work: `--by` resumes a card the worker holds and can continue (returned, or unblocked) before the top of `todo/`; `--claim` takes the card in the same locked step; `next review` gives a reviewer the top card someone else wrote and records it as `reviewer`, which leaving `review/` clears.
+- [x] `list` shows `@owner` and the reviewer; `move` to the column a card is already in names who holds it.
+- [x] `SKILL.md`: one `<name>` for every `--by`, a "Working without a person at the board" section (worker loop, reviewer loop, limits, the person's commands), a Procedure 0 case for it, Procedure 5 through `next review`.
+- [x] `engineering-standards/task-plans/agents.md`: what keeps unattended agents safe, the prompts that start a worker and a reviewer, and the commands a person steers with. Linked from both READMEs and `board.md`; the AGENTS template and this repository's `AGENTS.md` name the exception to "never pick work".
+- [x] Tests: claims by six processes at once get six different cards; a dead or old lock is taken over and a live one is waited for; owner kept on return; reviewer loop; resume before claim; dependency loop refused; slug that names a folder.
+- [x] Verified end to end with commands only: two workers claiming, a card held back by its dependency, block → answer from the command line → resume, own work refused for review, a returned card going back to its author. In the browser: a drawer save that keeps an agent's concurrent change, a note that survives a redraw, a drawer that follows its card.
+
+### Third pass: what a person sees after leaving agents alone
+
+- [x] `plans.mjs log [-n N]` and a "Latest moves" list in the board's stats dialog (also in `stats`): the recorded moves across every card, newest first, with who made them. Without it, a person who comes back to a board agents worked on has only each card's own history.
+- [x] A card held by an agent that stopped: nothing takes it from the owner, by design. `SKILL.md` and `agents.md` now say how a person frees it (same name resumes, `set --owner`, `move CARD todo`, `set --reviewer ""`); a test covers the hand-over to another worker.
+- [x] The stale-lock takeover re-checks the lock file's identity right before it deletes it, so a run that already replaced the dead lock keeps its new one.
+
+### Fourth pass: context cost, intuitive commands, maintainer docs
+
+Measured first: `SKILL.md` was 16 KB and every agent that touched a task read all of it, including the unattended loops, the person's commands (also in `agents.md`) and a 30-line template that `plans.mjs new` writes anyway.
+
+- [x] `SKILL.md` cut to 9.8 KB / 100 lines: no sentence appears twice (the blocked rule is in Procedure 3 only; the `next` rule is in Procedure 0 only), the person's commands are gone (they are in `agents.md`), and the template is a five-line "Artifact shape" instead of a copy that had to be kept in step with the script.
+- [x] The unattended worker and reviewer loops moved to `skills/task-plans/autonomous.md`, which Procedure 0 points to for that one case. An agent doing one task never loads it.
+- [x] Always-loaded text shortened: the skill `description`, and the "board is state" bullet in `AGENTS-template.md` and this repository's `AGENTS.md` (Procedure 0 already holds the detail).
+- [x] Maintainer knowledge moved out of every agent's context: `engineering-standards/task-plans/MAINTAINING.md` (what loads when, line budgets, module map, design decisions, change checklist, consumer effects, checks). The long task-plans bullet in `AGENTS.md` is now a pointer to it. Nothing in `engineering-standards/` is vendored into a consumer.
+- [x] A test enforces the budgets (description ≤ 400 characters, `SKILL.md` ≤ 110 lines, `autonomous.md` ships) and that `SKILL.md` names every heading the template has; it replaces the test that compared two copies of the template.
+- [x] Intuitive errors: an unknown command lists the commands; a wrong argument count prints the usage line, taken from `--help`, so the two cannot disagree.
+- [x] Found while verifying: a stats test failed at some hours of the day because it hard-coded `10:00`; it now uses the current time. `board.md` said the page is three files; it is four.
+
+### Fifth pass: a review of the whole change
+
+- [x] Bug: a `board.json` that could not be read (a git merge marker, a card named twice, an unknown field) was dropped or merged by the next write, silently losing a card's move history. Every write now refuses first and prints the bad lines (`readStateForWrite`), and changes nothing.
+- [x] Bug: a card still marked `blocked` when it entered `review/` was never offered by `next review`, and one a reviewer returned could not be resumed by its author. A move into `review/` or `done/`, or out of `review/`, clears `blocked`.
+- [x] A card could reach `review/` or `done/` with the template's Context and `Step 1` untouched. `move` refuses it and `check` reports it; a card in `todo/` or `doing/` is a draft and may.
+- [x] A move validated `--by` after the file was renamed; it is validated before.
+- [x] Tests for all three; `--help` still 25 lines.
+- [x] Audit against the three principles in `MAINTAINING.md`. Minimum context: `SKILL.md` lost text an agent would not act on (the install command, the Node fallbacks, the lock and Node-version remarks, the `Columns` bullets that repeated the intro, the reviewer's `next` line that `autonomous.md` already holds) and the `description` lost its person-facing clause. Smooth without a person: worker and reviewer loops run on a scratch tree with two workers and no browser; every refusal exits 1 and names the fix. Intuitive: a wrong command, option, status, category, ref and a missing `--by` or argument each print what to type next, and a plain `mv` stays valid (`check` reports a missing Outcome). No behaviour change.
+
+### Sixth pass: naming
+
+Four names made a reader stop and look something up. Each is renamed everywhere — scripts, board, docs, tests, this repository's own files. Nothing else changed in behaviour.
+
+- [x] Priority levels are words: `critical`, `high`, `medium`, `low`, or none. `P0`–`P3` read as noise, and a person had to learn which number was urgent. `set --priority`, the `[...]` tags in notes, the board's lanes, chips and filter buttons, `stats` and every message now speak the words; the board's CSS classes follow them.
+- [x] `todo/scratch.md` is `todo/notes.md`, and its heading is `# Notes`. "Scratch" described a rough draft; the file holds the small items that will never need a card, and everyone calls them notes.
+- [x] A card is named `CARD` in help, usage and messages. `REF` asked what a "ref" was, and the same thing is a card on the page, in `SKILL.md` and in the docs.
+- [x] `task-plans/board.jsonl` is `task-plans/board.json`: one pretty-printed JSON object keyed by card file name, instead of one line per card. A line-per-card file no formatter or diff tool likes is a strange thing to commit; a consumer lists `task-plans/board.json` in `.prettierignore` so Prettier leaves the indentation alone (`AGENTS-init.md` adds the line).
+- [x] Because one JSON document can hold a card twice without `JSON.parse` noticing, `state.mjs` scans the text for duplicate card names and refuses a write over one, alongside the git-merge-marker case from the Fifth pass. `check` reports both.
+- [x] Both test files rewritten for the new names, plus cases for a board file that does not parse and a card named twice.
+- [x] Verified: `node --test engineering-standards/task-plans/*.test.mjs` green, `plans.mjs check` OK in this repository, `privaticai` and `AnalyzicAI.ai`, markdownlint 0 issues over all Markdown, `actionlint` clean, ESLint under `privaticai`'s rules with no error. End to end in a scratch tree: `notes add`, `notes promote` with a `[High]` tag, `set --priority HIGH` normalised to `high`, `order --top`, `stats`, a second promote of a removed note exiting 2, and the board serving cards while refusing to serve `board.json`.
+
+## Rationale
+
+- **A separate state file, not frontmatter.** The user's point: an agent working on a task needs Context and Plan, not its rank or its move log. A second file keyed by file name survives every move, costs an agent nothing unless it asks, and lets a reorder renumber many cards in one write.
+- **JSON Lines over JSON or YAML.** Consumers run `prettier --write .`; Prettier reformats `.json` and `.yaml` (it collapses short arrays that `JSON.stringify` expands), so a script-written file would fail their `format:check`. Prettier infers no parser for `.jsonl` (verified with `prettier --file-info`).
+- **No library.** The scripts run with plain `node` in every consumer, with no install. A dependency would mean vendoring a bundle into the skill and every consumer's drift check. Splitting into modules gives the structure without the cost.
+- **In-process board.** The board used to spawn `plans.mjs` per action to keep the rules in one place. A shared `ops.mjs` keeps one owner of the rules and removes a process per request, which matters once the page polls for live updates.
+- **Refuse, don't half-move.** A move into `review/` or `done/` without an Outcome used to succeed and then fail `check`. Refusing first follows "nothing leaves partial output".
+
+---
+
+## Outcome
+
+The skill is now a kanban for one repository. A card is still one Markdown file and its folder is still its column, so every existing artifact stays valid with no migration. What is new:
+
+- **A `review` column.** The author reviews its own work (Procedure 4) and hands it over; a person or another agent accepts it into `done/` or returns it to `doing/` with the findings as new Plan items (Procedure 5). `move` refuses `review/` and `done/` while `## Outcome` is empty, and nothing moves.
+- **Board state in `task-plans/board.json`**, kept out of the artifact: priority, rank, owner, blocked, depends, and every move with its time and author. Only the script writes it. A deferred card remembers the category it came from.
+- **New commands**: `set`, `order`, `next`, `stats`, `write`, `step CARD add`, `notes` (list, add, drop, promote), `--sha` on every content write with exit code 3, and a card named by path, file name or slug.
+- **Code in modules, no dependency**: every rule is in `scripts/lib/` (`tree`, `markdown`, `state`, `notes`, `check`, `stats`, `ops`); `plans.mjs` and `board.mjs` only parse and print or answer HTTP. The board calls `ops` in-process instead of spawning `plans.mjs`, and serves its page as four static files under a strict content security policy.
+- **The board**: priority lanes, drag to move and to reorder (dropping next to a card takes its priority), WIP limit, ages, blocked and waiting flags, a drawer with board fields, order buttons, Plan with add, move history and a whole-file editor, a new-card dialog, notes add/drop/promote, a stats dialog, live refresh by polling a fingerprint, a read-only mode that hides every write control, and a phone layout.
+
+Agents can also work the board with no person at it: workers and reviewers loop on `next --claim` under their own names, writes are serialised by a lock, and a person steers with commands alone ([agents.md](../../../engineering-standards/task-plans/agents.md)). A second, fresh-eyes review found six bugs, all fixed and listed in the Plan. A later pass cut the skill an agent reads from 16 KB to under 10 KB and moved everything only a maintainer needs to `engineering-standards/task-plans/MAINTAINING.md`.
+
+Verified: `node --test engineering-standards/task-plans/*.test.mjs` 59/59 at the time, `local-llm` tests green, `actionlint` clean, markdownlint clean on every changed Markdown file, `plans.mjs check` OK on this repository. The scripts pass ESLint under `privaticai`'s rules (consumers lint `.agents/skills/`). The board was driven in a browser over a scratch tree and a fixture: drag across columns and within one, refusal into `review/`, live refresh after a command-line move, promote, stats, the edit conflict (text kept, save refused), read-only mode, and a 390 px viewport. The five screenshots in `engineering-standards/task-plans/img/` come from a fresh fixture; the seven old ones are deleted.
+
+### Notes
+
+- **Consumers were not changed**, as agreed. The new `check` passes unchanged on both (`privaticai` 46 artifacts, `AnalyzicAI.ai` 25), so their CI stays green after `npx skills update`. Their `AGENTS.md` still says "move to `done/`" and "Status is `todo`/`doing`/`done`", which contradicts the new Procedure 4; they need the template's new "Hand over verified work for review" bullet and the `review` status when they update. `privaticai`'s prioritised block in `todo/scratch.md` can now be promoted into prioritised cards from the board, once that file is renamed `todo/notes.md` and its tags are words.
+- **Behaviour changes to name in the commit message**: the default `list` adds `review` and uses board order (priority, rank, oldest first) instead of newest first; a bare slug now names an artifact; `move` into `review/` or `done/` without an Outcome is refused instead of moving and failing `check`; `check` gains rules for `review/` and for `board.json` (no consumer has that file yet); the board's `validate` is a read and works without the token.
+- **Left out on purpose**: a timestamped `## Log` section (not chosen), labels beyond category and priority, and due dates. The WIP limit is a board flag only, because it is a display choice, not a rule `plans.mjs` enforces.
+- This repository had no `.gitignore`; it now has one line, `task-plans/.board.lock`, the same line `AGENTS-init.md` adds in a consumer.
+- Two findings parked in `task-plans/todo/notes.md`: a `data-*` flag on a container colliding with a `closest()` selector, and a `display` rule beating the `hidden` attribute.
+
+### Review
+
+2026-12-20, a second reviewer reading every changed file and driving the scripts in a scratch tree. Verdict: accept, after the fixes in "Fifth pass".
+
+- Read in full: `ops`, `state`, `lock`, `tree`, `markdown`, `check`, `notes`, `stats`, `plans.mjs`, `board.mjs`, `view.mjs`, `app.mjs`, `SKILL.md`, `autonomous.md`. Server: loopback host check, a token header that a cross-site page cannot send, a fixed asset list and a strict content security policy. The page escapes every value, including attributes.
+- Fixed here: the three defects in "Fifth pass".
+- Left as it is: a reviewer can still accept its own card by using the author's name, because a rule on names would block one person who uses the command line for both steps; the rule stays in Procedure 5. The page polls every 2.5 s, which is enough for one person and a few agents.
+- Verified: `node --test engineering-standards/task-plans/*.test.mjs` and the `local-llm` tests green, `plans.mjs check` OK in this repository, `privaticai` and `AnalyzicAI.ai`, markdownlint 0 issues, `actionlint` clean, ESLint under `privaticai`'s rules with no error.
+
+A third reviewer checked the renames in "Sixth pass" against the three principles, reading `SKILL.md` and `MAINTAINING.md` as a new agent. Verdict: accept.
+
+- The four names were the last places where a reader had to translate before acting. Nothing in what an agent loads now needs a glossary: `CARD`, `notes.md`, `board.json` and the priority words say what they are.
+- One document instead of one line per card costs nothing and reads correctly in a diff and in the drawer's history. `check` reports the two ways that document can be broken, and a write over either is refused rather than repaired.
+- The five screenshots were retaken from a scratch fixture of twelve cards, so the lanes, chips, filter buttons, promote dialog and stats dialog all show the priority words. Nothing else in the page changed shape.

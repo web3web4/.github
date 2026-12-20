@@ -1,4 +1,4 @@
-# Scratch
+# Notes
 
 Stray findings noticed during unrelated work. One short entry each. Not tracked
 work — the user decides what graduates into an artifact.
@@ -85,3 +85,5 @@ work — the user decides what graduates into an artifact.
 - A card whose buttons are all shaped the same reads as a control panel, not as
   a piece of work. One control that opens the detail view, plus a row labelled
   once and coloured by destination, leaves the card looking like the thing.
+- A container that carries a data-* flag (the drawer's `data-open="true"`) matches `closest('[data-open]')` from every click inside it. Give link-like attributes names no container uses (`data-goto`), or every click in the drawer fires the link handler with the flag's value.
+- A CSS rule that sets `display` on an element type (`label { display: flex }`) beats the `hidden` attribute, because the browser hides it with a plain `display: none` of lower specificity. A page that toggles `hidden` needs `[hidden] { display: none !important; }`.

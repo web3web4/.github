@@ -53,6 +53,13 @@ jobs:
             err "AGENTS.md still carries the 'Setup guide' pointer to AGENTS-init.md. Remove it."
           fi
 
+          # Setup comments guide the first fill-in. A survivor costs every agent session
+          # context and usually marks a step that was never done.
+          if hits=$(grep -nF -- '<!-- Setup:' AGENTS.md); then
+            err "AGENTS.md still has a '<!-- Setup:' comment. Do what it says, then delete it:"
+            echo "$hits"
+          fi
+
           # Placeholders shipped by the template. Any survivor means an unfilled section.
           # Kept deliberately narrow: `[status]` and `[category]` are legitimate prose in
           # a finished AGENTS.md, so matching them would fail every healthy repo.
@@ -65,8 +72,10 @@ jobs:
           done <<'PLACEHOLDERS'
           [Project Name]
           [app/package]
-          <!-- Options: Development —
-          Check `[path]` for the source of truth
+          `[Development —
+          `[spec path]`
+          @[org]/[package]
+          Test runner and scope: ...
           PLACEHOLDERS
 
           if hits=$(grep -n '^\.\.\.$' AGENTS.md); then

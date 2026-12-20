@@ -19,7 +19,7 @@ Project-agnostic guidance lives in `.agents/skills/`, installed from [`web3web4/
 
 | Skill                      | Purpose                                                                             |
 | -------------------------- | ------------------------------------------------------------------------------------ |
-| `task-plans` | The task process: one artifact per task, folder lifecycle, list/create/check script, completion |
+| `task-plans` | The kanban: one artifact per task through todo/doing/review/done, board state, script and web board, self-review and acceptance |
 | `prompt-authoring-guide`   | How to write and review handoff prompts                                              |
 
 The completion procedure lives in `task-plans`, not here. The quality bar and this project's other variations belong in [`AGENTS.md`](../AGENTS.md) under `Development Rules`, `Commands`, and `Git`.

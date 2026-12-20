@@ -1,13 +1,13 @@
-# task-plans scripts: docs and tests
+# task-plans: documentation, maintenance and tests
 
-The [`task-plans` skill](../../skills/task-plans/SKILL.md) ships two scripts. `scripts/plans.mjs` lists, creates, edits and checks artifacts; it is what an agent uses, and the file that owns the rules. `scripts/board.mjs` is a local web board over the same folders for a person, and it runs `plans.mjs` for every action rather than reimplementing them. The process itself is in the skill. This folder holds what the skill must not carry: the tests, and the human-facing documentation of the board with its screenshots in [img/](img/).
+The [`task-plans` skill](../../skills/task-plans/SKILL.md) is a kanban for one repository, kept in git. It ships two scripts over the same files: `scripts/plans.mjs`, the command line an agent uses, and `scripts/board.mjs`, a local web board for a person. Both call the same functions in `scripts/lib/`, which hold every rule; the board's page is in `scripts/board/`. The process itself is in the skill. This folder holds what the skill must not carry, so that no agent loads it: the documentation for people, the maintainer's guide, and the tests.
 
-- [board.md](board.md) - What a person sees: the URL and its token, the columns and the category filter, the drawer, `validate`, and what the board refuses to do.
-- [plans.test.mjs](plans.test.mjs) - Black-box tests. Each one runs the script as a child process inside a temporary `task-plans/` tree.
-- [board.test.mjs](board.test.mjs) - Black-box tests for the board. A real board is started on an OS-assigned port and driven over HTTP; a write is only proven by reading the artifact file back. The page itself is tested by running the inline script the server sends against a stub DOM, so the columns, the filter and the drag rules are checked, not just the endpoints behind them.
+- [MAINTAINING.md](MAINTAINING.md) - Changing the skill: what an agent loads and when, the line budgets, where the code is, the decisions that hold the design up, and what to check and tell consumers.
+- [agents.md](agents.md) - Letting agents work the board with no person at it: what keeps parallel agents safe, the prompts that start a worker and a reviewer, and the commands a person steers with.
+- [board.md](board.md) - What a person sees (screenshots in [img/](img/)): the URL and its token, the columns and lanes, dragging, the drawer, notes and new cards, stats, and what the board refuses to do.
+- [plans.test.mjs](plans.test.mjs) - Black-box tests for the command line. Each one runs `plans.mjs` as a child process inside a temporary `task-plans/` tree.
+- [board.test.mjs](board.test.mjs) - Tests for the board. The server is driven over real HTTP, in-process and as a started process; a write is proven by reading the file back. The page's logic is in `scripts/board/view.mjs`, which has no DOM, so the tests import it directly: the columns, the filters, the lanes, the drop position and the Markdown preview are checked without a browser.
 
 Run both: `node --test engineering-standards/task-plans/*.test.mjs` (Node 18 or newer).
 
 The tests live here, not in `skills/task-plans/`, because consumers receive everything inside a skill folder. The `task-plans-tests` job in [`standards.yml`](../../.github/workflows/standards.yml) runs them, then runs `plans.mjs check` on this repository's own artifacts.
-
-One test compares the template that `plans.mjs new` writes with the template in `SKILL.md`. Change both together, or that test fails.

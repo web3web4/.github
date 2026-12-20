@@ -1,84 +1,90 @@
 # task-plans web board
 
-`skills/task-plans/scripts/board.mjs` serves the `task-plans/` folders as a board: one column per status, one card per artifact. It is for people. An agent reads the folders through `plans.mjs` and needs no page; a person deciding what to work on next wants to see the whole tree at once, open an artifact, tick a `Plan` item and move a card without remembering the commands. Every action still runs `plans.mjs`, so the page cannot disagree with the rules.
+`skills/task-plans/scripts/board.mjs` serves the task-plans kanban as a local web page: one column per status, one card per artifact, and the notes pile beside them. It is for people. An agent works through `plans.mjs` and needs no page; a person deciding what comes next wants to see the whole board, put it in order, and follow the agents as they work. Every action on the page calls the same code as `plans.mjs` (`scripts/lib/`), so the page cannot disagree with the command line.
 
-![The board on first load: scratch as a narrow strip on the left, then todo, doing, one folded done card, and deferred as a narrow strip on the right](img/board-1-first-load.png)
+![The board: notes and deferred as closed rails at the edges, todo in priority lanes with a blocked card and one that waits on another, doing at its work-in-progress limit, one card in review, done folded to its newest three](img/board-1-overview.png)
 
 ## Start it
 
 ```sh
-node .agents/skills/task-plans/scripts/board.mjs
+node .agents/skills/task-plans/scripts/board.mjs [--port N] [--wip N] [--name NAME]
 ```
 
-It prints one URL and serves `http://127.0.0.1:<port>` only. Use that URL exactly: the token after `#` is what makes the page writable. Opened without it, the board is a working read-only view — it says so beside the counts, and every button answers "Read-only". Pass `--port N` when the port it chose is taken. Close it with Ctrl-C.
+It prints one URL and serves `http://127.0.0.1:<port>` only. Use that URL exactly: the token after `#` is what makes the page writable. Opened without it, the board is read-only: every control that writes is hidden, and the counts line says `read-only`.
 
-The page is one self-contained HTML document, generated in memory. No file from the repository is served, and nothing is fetched from a network. Only `127.0.0.1`, `localhost` and `[::1]` are accepted as the `Host`, and every write must carry the token.
+- `--port N` picks the port (default 8765; `0` lets the system choose).
+- `--wip N` sets a work-in-progress limit for `doing`. The column heading shows `2/3`, and turns red above the limit.
+- `--name NAME` is who the board records as the mover and the author of new cards. The default is `git config user.name`, else `person`.
+
+The page is four static files from the skill's `scripts/board/` folder. No file from the repository is served, nothing is fetched from a network, and a content security policy forbids inline script and style. Only `127.0.0.1`, `localhost` and `[::1]` are accepted as the `Host`, and every write must carry the token.
+
+The page follows the files by itself: it polls a fingerprint of the tree every few seconds and redraws when an agent moves a card, ticks a step or adds a note. An open drawer follows its card to another column, and a note you are typing survives the redraw. The dot beside the title is green while the server answers and red when it has stopped.
 
 ## The columns
 
-The board is read left to right in the order you deal with things: the pile of un-planned points first, then the live work (`todo`, `doing`, `done`), then the deferred work. `deferred` is last, at the right edge, where a wide board cuts it off before it hides anything that is moving.
+The board reads left to right in the order work flows: `notes`, `todo`, `doing`, `review`, `done`, `deferred`.
 
-Two columns start narrow on purpose — `scratch` and `deferred` are closed at every screen width, because the board is for live work and those two are read on demand — and `done` starts folded to its newest card, so finished work stays visible without taking the space of a full column. `todo` and `doing` are always wide.
+- **notes** — the bullets of `todo/notes.md`, grouped by the file's `##` headings and shown in file order. Not tracked work.
+- **todo** — the queue, in the order a person set: priority lanes first (`critical` to `low`, then no priority), then the order they dragged, then oldest first.
+- **doing** — work in progress. A card shows who holds it (`@owner`).
+- **review** — work its author has finished and checked. A person or another agent accepts it into `done`, or returns it to `doing`.
+- **done** — accepted work, newest finished first, folded to its newest three. `show N more` unfolds it.
+- **deferred** — parked for a later phase.
 
-A closed column carries a `+` in its heading, an open one a `−`, and the heading says what the click does. Closed, a rail keeps only its heading: a narrow dashed strip with the title written sideways and the number of items in it. A heading offers no control where clicking would change nothing — `todo` is never folded, and one card cannot be hidden.
+`notes` and `deferred` are rails: closed by default, a narrow strip with the title on its side. Click the heading to open one. A search that matches something inside a rail opens it; your own click always wins over the filter.
 
-What is open is yours first: your own click wins, and a filter never undoes it. With no click of yours, a filter opens a column only when it matched something inside it, so a category chip never unfolds the `scratch` rail, which holds nothing that has a category. Clearing the filter folds the columns back to their default.
+A card shows its priority, a red `blocked` flag (hover for the reason), a yellow `waits on N` flag while a card it depends on is not done, how long it has been in this column, its category and slug, its owner and reviewer, `issue` and `pr`, and a bar of its `Plan` items. Under that, one or two buttons offer the next step: `todo` offers `doing`, `doing` offers `review`, `review` offers `done` and `doing`.
 
-While a filter hides anything, a heading shows `matched/total`, for instance `1/4`, and a column with no match says `no match` instead of listing cards.
+## Drag to move and to order
 
-A status folder that holds nothing is still drawn, with `none` in it, so an empty column reads as empty rather than as missing.
+Drag a card to another column to move it, or within its column to reorder it. A blue line shows where it will land. Dropping a card next to another one gives it that card's priority: dragging a card into the `critical` lane makes it `critical`. `done` keeps its own order, by when the work finished.
 
-The first strip is the pile: the bullet points of `todo/scratch.md`, the findings that are not tracked work yet. The newest point is on top, so the cap falls on the old end. A point is shown as a note with no buttons — the board never writes that file, and a card cannot be dropped on it. A bullet wrapped over several lines is one note.
-
-A card shows the artifact's `summary` (or its slug when it has none), then the slug, its category, the date from its filename, `done/total` `Plan` items, and `issue` and `pr` when set. Click anywhere on it to open the drawer. Under the title, one dim word — `move` — names the row of destination buttons, and each button is labelled with the column it moves the card to: `todo` offers `doing`, `deferred` and `done`; `done` offers `doing` and `todo`. The border of a button takes the colour of its destination, so a row reads without being read. Drag a card to another column for the same result.
-
-![scratch and deferred opened into columns: the deferred cards still offer only 'todo', the scratch notes carry no buttons](img/board-2-rails-open.png)
-
-## Filtering
-
-The chips beside **reload** are the categories of this repository — the folder names under `todo/`, `doing/` and `done/`, each with the number of artifacts in it. They are read from the tree, so a project with `accessibility` instead of `fixes` gets an `accessibility` chip with no change to the page. Click one to keep only that category, another to add it, and `all` to clear the choice. `todo/deferred/` is a status, not a category, so it never becomes a chip.
-
-The filter box matches the slug, summary, category or path, and both filters act on every column at once. The pile is filtered by its own text, and a search that matches a point there is what opens the `scratch` rail. A chip is only about work that has a category, so picking one leaves the `deferred` pile where it is. **reload** re-reads the folders, which is how an artifact moved by an agent appears.
-
-![Two categories picked: analysis and fixes. Each heading counts what it shows, `2/4` or `1/3`, and the two closed rails stay closed because a category is not about them](img/board-3-category-filter.png)
+A move into `review` or `done` is refused while the artifact's `## Outcome` is empty. Nothing moves, and the reason appears at the bottom of the page. A move that leaves other Markdown files naming the old folder does happen; the page lists those files so you can fix them.
 
 ## The drawer
 
-Clicking a card slides the artifact in from the right in four sections. **close** shuts it, and so does `Esc`.
+Click a card to open it from the right.
 
-- **Plan** — the `- [ ]` items under `## Plan`, as checkboxes. Ticking one runs `plans.mjs step`.
-- **Fields** — `summary`, `issue` and `pr`. **save fields** runs `plans.mjs edit`.
-- **Move** — the same destinations as the card, plus a category selector holding every category in the tree. The selector is there for a `deferred` card too; it names the category the card returns to, and the server drops the category when the destination is `deferred`, because `todo/deferred/` has no category folders.
-- **File** — the path and the rendered Markdown, from the first heading down: the frontmatter is already in **Fields**, so it is not shown twice. `http(s)` links open in a new tab; a relative link is shown as text, because following it would leave the board and drop the token.
+![The drawer on a card that waits on another: move buttons with a category selector, order buttons, the board fields with the dependency linked, the frontmatter fields, and the Plan](img/board-2-drawer.png)
 
-The drawer holds the hash of the file it was drawn from and sends it with every write. If the file changed on disk meanwhile — an agent edited it, or a second browser tab moved it — the write is refused with `409`, nothing is written, and the board reloads the card and the drawer.
+- **Move to** — every column the card may go to, with a category selector for leaving `deferred` or changing category.
+- **Order** — `top`, `up`, `down`, `bottom`: the same as dragging, by keyboard.
+- **Board** — priority, owner, reviewer, blocked reason and dependencies (slugs, comma separated; a dependency already in `done` is shown by its file name). These are written to `task-plans/board.json`; the artifact does not change. **save board fields** sends only the fields you changed, so it never undoes what an agent set meanwhile.
+- **Fields** — `summary`, `issue` and `pr` in the artifact's frontmatter.
+- **Plan** — the `- [ ]` items under `## Plan` as checkboxes, and a box to add an item.
+- **History** — when the card was created, and every move with who made it.
+- **File** — the rendered artifact. `edit file` turns it into a text editor over the whole file; `save file` refuses text that breaks the template (no frontmatter, a status written in the file, an empty Outcome in `review` or `done`).
 
-![The drawer open on an artifact: Plan, Fields, the Move row with its category selector, and the rendered file](img/board-4-drawer.png)
+The drawer keeps the hash of the file it was drawn from and sends it with every write. If the file changed on disk meanwhile — an agent edited it, or another tab did — the write is refused, nothing is written, and the drawer reloads. While you edit, a warning appears as soon as the file changes underneath you.
 
-## validate
+## Notes and new cards
 
-**validate** runs `plans.mjs check` over the whole tree. The report appears in the collapsible panel under the board, which opens itself, and in a toast. It never changes a file.
+Open the `notes` rail to add a note at the end of `notes.md`, drop one, or promote one into a card.
 
-![validate with the check panel open and its report below the columns](img/board-5-validate.png)
+![Promoting a note: the dialog takes the note's first sentence as the summary, its [high] tag as the priority, and the whole note as the Context](img/board-3-notes.png)
 
-## When a move breaks the rules
+**promote** opens the new-card dialog filled from the note: its first sentence as the summary, a `[critical]`, `[high]`, `[medium]` or `[low]` tag in it as the priority, and the whole note as the Context. **create** writes a `todo` card and removes the note. **+ new card** (or `n`) opens the same dialog empty, and can start the card in `todo` or `doing`. The slug comes from the summary unless you type one.
 
-Moving to `done/` is checked in the destination folder, so an artifact with no `## Outcome` is reported the moment it lands there. The move is not undone — the file really moved, and `plans.mjs move` succeeded — but the toast turns red and carries the `check` report:
+## Stats
 
-![A move to done that passed, with the check failure that followed in a red toast](img/board-6-check-failed.png)
+**stats** shows the flow of the board: cards per column, open cards per priority, cards finished in the last 7 and 30 days, the median cycle time (first move to `doing` until `done`) and lead time (created until `done`), the blocked cards, the cards waiting on another, and the cards longest in `doing` and `review`. Each card in a list opens its drawer.
 
-Fix the artifact and move on; CI runs the same check. A move that leaves paths naming the artifact's old folder is reported the same way, with the list of files to correct.
+![The stats dialog: counts per column and per priority, finished cards, median cycle and lead time, then the blocked, waiting and oldest cards](img/board-4-stats.png)
 
-## Keyboard
+The numbers come from the moves `plans.mjs` and the board record. A card moved with plain `mv` has no record of when, so it is counted in its column but left out of the time-based numbers; the dialog says how many.
 
-Nothing on the board needs a hover or a drag, and every control is a real button reachable with `Tab`. Two keys help when you are working down a long board: `/` jumps to the filter box from anywhere, unless you are already typing somewhere, and `Esc` steps back out one level at a time — it closes the drawer first, and with no drawer open it clears the filter and the picked chips. `Esc` does not care where the focus is: clicking a card moves the focus, and the board is still showing what you asked to hide.
+## Filtering and keys
+
+The chips in the header filter every column at once: a category (from the folder names in this tree), a priority, and **blocked or waiting**. The filter box matches the slug, summary, category, path, owner and blocked reason. **clear filters** resets them. **validate** runs `check` over the whole tree and shows the report under the board.
+
+`/` jumps to the filter box, `n` opens a new card, and `Esc` steps back one level: the open dialog, then the drawer, then the filters. Every control is a real button reachable with `Tab`; dragging is a shortcut for the move and order buttons.
 
 ## On a phone
 
-Below 52rem the columns stack full width instead of scrolling sideways, and the drawer takes the whole screen. A closed column stays closed there, as a one-line bar across the screen with its title written normally — a sideways title is useful beside several columns, not above one. Opening it is one tap on that bar.
+Below 52rem the columns stack full width, the header scrolls away with the page, and the drawer takes the whole screen. A closed rail is a one-line bar.
 
-![The board at 390 px wide: columns stacked, the two closed ones one-line bars](img/board-7-phone.png)
+![The board at 390 px wide: the header, the notes rail as a one-line bar, and todo in priority lanes](img/board-5-phone.png)
 
 ## What the board does not do
 
-It does not create, delete or rename artifacts, and it does not edit the body of a file — those stay on the command line, where an agent does them. It never writes `todo/scratch.md`, and it never turns a point of that pile into an artifact: the user decides what becomes tracked work. It opens no artifact for you and picks no work: the list is state, not a source of work. `plans.mjs --help` lists the commands behind the buttons.
+It does not delete or rename artifacts, and it never uses git. It opens no card for you and picks no work: the order is yours, and an agent takes the top card only when you tell it to (`plans.mjs next`). Nothing on the board is required: every action is also a command, and [agents.md](agents.md) shows how to let agents work with no person at the board. `plans.mjs --help` lists the commands behind the buttons.

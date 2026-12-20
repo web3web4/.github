@@ -12,6 +12,7 @@ These are not task-handoff prompts. A prompt that asks an agent to plan or imple
 - [Direct Answer](direct-answer.md) - For one focused question where a wrong answer is expensive. Stops preamble, two-sided hedging, and gaps in the context being filled with something plausible.
 - [Options and Recommendation](options-and-recommendation.md) - For a bounded decision that needs a call, not a survey. Stops options you ruled out reappearing, tables full of rating words, and the refusal to pick one.
 - [Actionable Goal-based Review](actionable-goal-based-review.md) - For a draft, design, or decision that needs critique you can act on. Stops the opening praise, nitpicks weighted like real problems, and the unasked-for full rewrite.
+- [PR Creation Data](pr-creation-data.md) - For opening an issue and a pull request by hand once the work is done. Stops one long block you must cut up, and titles that ignore the repository's convention.
 
 ## Use
 

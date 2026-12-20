@@ -1,7 +1,8 @@
 name: Task Plans Check
 
 # Reusable workflow. Consuming repos call it to verify that every task-plans
-# artifact follows the template, and that no Markdown file still names the
+# artifact follows the template, that task-plans/board.json names only real
+# artifacts with valid values, and that no Markdown file still names the
 # folder an artifact has moved out of.
 #
 # It runs the script the consumer vendored with the task-plans skill, so the

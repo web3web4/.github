@@ -21,7 +21,7 @@ One small rule each, in a fixed shape: the rule, why it exists, how to implement
 A standard that needs setup steps, scripts, or tests of its own gets a folder.
 
 - [local-llm/](local-llm/) - The local LLM contract: agents delegate bulk and mechanical sub-tasks to the company's free local model. Per-machine setup, two tiers, failure behaviour, how far to trust the output, and a starter `local-llm.env.example`.
-- [task-plans/](task-plans/) - The tests for the `task-plans` skill's two scripts — `plans.mjs`, the agent interface that owns the rules, and `board.mjs`, the human view that runs `plans.mjs` for every action — plus [task-plans/board.md](task-plans/board.md), the board's documentation for people. The process itself is in the skill.
+- [task-plans/](task-plans/) - The tests for the `task-plans` skill's two scripts — `plans.mjs`, the command line for agents, and `board.mjs`, the web board for people; both call the same rules in `scripts/lib/` — plus [task-plans/board.md](task-plans/board.md), the board's documentation for people, and [task-plans/agents.md](task-plans/agents.md), how to let agents work the board unattended. The process itself is in the skill.
 
 ## Skills
 
@@ -29,7 +29,7 @@ Project-agnostic agent guidance, shared across repos via the [`skills` CLI](http
 
 | Skill                                                                 | Purpose                                                                                                     |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [`task-plans`](../skills/task-plans/SKILL.md)                        | The process for non-trivial tasks: one artifact per task, the todo/doing/done lifecycle, a script that lists, creates, edits and checks artifacts, an optional local web board, completion. |
+| [`task-plans`](../skills/task-plans/SKILL.md)                        | A kanban for one repository, kept in git: one artifact per task through todo/doing/review/done, a board state file for priority, order, owner, blocked, dependencies and moves, a script for agents, a local web board for people, self-review and acceptance. |
 | [`prompt-authoring-guide`](../skills/prompt-authoring-guide/SKILL.md) | How to write and review handoff prompts that instruct a fresh agent session to produce a plan.             |
 | [`local-llm-delegation`](../skills/local-llm-delegation/SKILL.md)     | Optional. When and how an agent delegates bulk or mechanical sub-tasks to the local LLM. See [the standard](local-llm/README.md). |
 
@@ -42,8 +42,8 @@ Project-agnostic agent guidance, shared across repos via the [`skills` CLI](http
 Call the three reusable workflows and add the local `actionlint` job in a consuming repo's `.github/workflows/standards.yml`; step 5 of [`adoption/templates/AGENTS-init.md`](adoption/templates/AGENTS-init.md) has the YAML and the inputs.
 
 - [`skills-drift.yml`](../.github/workflows/skills-drift.yml) - Fails when a vendored skill differs from upstream, or when `skills-lock.json` is missing or records a local install source.
-- [`agents-md-check.yml`](../.github/workflows/agents-md-check.yml) - Fails when `AGENTS.md` is missing, still contains template placeholders, lacks a required section, still references `AGENTS-init.md`, or lists a `pnpm <script>` under `## Commands` that no longer exists in the root `package.json`. Inputs: `requiredSections`, `verifyScripts`.
-- [`task-plans-check.yml`](../.github/workflows/task-plans-check.yml) - Runs the vendored `plans.mjs check`. Fails when an artifact breaks the `task-plans` template, or a Markdown file still names the folder an artifact has moved out of. No inputs.
+- [`agents-md-check.yml`](../.github/workflows/agents-md-check.yml) - Fails when `AGENTS.md` is missing, still contains a template placeholder or a `<!-- Setup:` comment, lacks a required section, still references `AGENTS-init.md`, or lists a `pnpm <script>` under `## Commands` that no longer exists in the root `package.json`. Inputs: `requiredSections`, `verifyScripts`.
+- [`task-plans-check.yml`](../.github/workflows/task-plans-check.yml) - Runs the vendored `plans.mjs check`. Fails when an artifact breaks the `task-plans` template, an entry of `board.json` names no artifact or holds a bad value, or a Markdown file still names the folder an artifact has moved out of. No inputs.
 - `actionlint` - Validates GitHub Actions workflow syntax using a versioned upstream release without adding a project dependency.
 
 The `## Commands` check matters more than it looks. The `task-plans` skill sends every agent session there to find the quality gates, so one stale script name disables the gates for every future task without any other signal.
