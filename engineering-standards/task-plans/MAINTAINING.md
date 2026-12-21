@@ -60,17 +60,19 @@ Every rule is in `scripts/lib/`. `plans.mjs` parses arguments, prints and sets t
 | `lock.mjs` | The write lock |
 | `ops.mjs` | Every command as a function, each mutating one wrapped in the lock |
 
-The board's page is `scripts/board/`: `view.mjs` is pure and unit-tested in Node, `app.mjs` is the DOM.
+The board's page is `scripts/board/`: `view.mjs` is pure and unit-tested in Node, `markdown.mjs` renders an
+artifact (markdown-it, then DOMPurify when a window is there to clean raw HTML with), `app.mjs` is the DOM.
 
 ## Decisions that hold the design up
 
 - **The folder is the status, one file is one card.** A plain `mv` is a valid move and nothing needs migrating. A status written inside the file is a `check` failure.
 - **Management state is a separate file.** An agent doing a task needs `Context` and `Plan`, not rank or move history, so those cost it nothing unless it asks. `board.json` is keyed by file name, which survives every move, and consumers list it in `.prettierignore` so no formatter rewrites it.
-- **No dependency.** The scripts run with plain `node` in every consumer. A dependency would mean vendoring a bundle into every consumer, and into their drift check.
+- **No dependency.** The scripts run with plain `node` in every consumer, and `npm install` never runs. A dependency would mean vendoring a bundle into every consumer, and into their drift check.
+- **The page's two libraries are the one exception, and they stay bundles.** `markdown-it.mjs` and `purify.mjs` are the upstream browser builds, dependency-free and checked in beside their `.LICENSE.txt`; `markdown.mjs` is the only file that imports them. The board serves them as its own static files, so nothing is fetched from a network and the content security policy still allows only `'self'`. Replacing one is: take markdown-it's `dist/browser/markdown-it.esm.min.mjs` or DOMPurify's `dist/purify.es.mjs` from the npm package, delete the trailing source-map comment, keep the license header and the `.LICENSE.txt` in step, and add the file to `FILES` in `board.mjs`; the result must equal the npm file apart from that one comment line. DOMPurify is the page's security boundary for HTML written inside an artifact: update it on every release that fixes a bypass, and re-run the hostile-input check in the browser after any change to `markdown.mjs` (script, event handler, `javascript:` and `data:` link, SVG, MathML, form, `style`, `id`). Never add an npm package to `skills/`, and never point the page at a CDN.
 - **Refuse, never half-move.** `move` into `review/` or `done/` without an `## Outcome` changes nothing.
 - **One lock for every write.** `task-plans/.board.lock` (git-ignored) is created with `O_EXCL`, holds the writer's process id, is re-entered inside one process, and is taken over when its process is gone or it is older than 30 seconds. `next --claim` picks and takes a card inside it, so two agents never get the same card.
 - **A held card is never taken away.** Nothing reassigns a card from a slow or stopped agent, because a wrong takeover costs more than waiting. A person frees it ([agents.md](agents.md)).
-- **The board is optional and read through the same code.** Writes need a loopback `Host` and the token from the URL; the page is four static files under a strict content security policy.
+- **The board is optional and read through the same code.** Writes need a loopback `Host` and the token from the URL; the page is static files from `scripts/board/` under a strict content security policy that allows script, style and images only from itself.
 - **One board, many repositories, one set of rules.** Every function in `lib/` takes the `task-plans/` root, so one process serves many trees. It writes only to a repository whose vendored `scripts/lib/` hashes the same as its own, because a different copy may have different rules for the same files. The page names a repository by id; the server maps the id to a root it found at start, never to a path from the request.
 
 ## Changing it
@@ -79,14 +81,14 @@ The skill, its scripts, their `--help`, the docs and the tests describe one cont
 
 0. **Principles**: read the four above and say which your change touches.
 1. **Rule in `lib/`**, then the command or route that exposes it, then `--help` (25 lines or fewer), then `SKILL.md` only if an agent must act differently.
-2. **Tests** in `plans.test.mjs` (the command line, black box) or `board.test.mjs` (HTTP, and `view.mjs` directly). Add a case for what the change introduces. Investigate the code before assuming a failing test is wrong.
+2. **Tests** in `plans.test.mjs` (the command line, black box) or `board.test.mjs` (HTTP, and `view.mjs` and `markdown.mjs` imported with no window). Add a case for what the change introduces. Investigate the code before assuming a failing test is wrong.
 3. **Docs** in this folder: [board.md](board.md) for what the page does, [agents.md](agents.md) for unattended work. Live docs describe the current state only: no history, no counts.
 4. **Screenshots** in [img/](img/) when the page changed visibly: serve a scratch tree of fixture cards, not a real repository's, and retake all five so they agree.
 5. **Adoption templates**, when the process an agent follows changed: `engineering-standards/adoption/templates/AGENTS-template.md` and `AGENTS-init.md`.
 
 Constraints that bite:
 
-- **ESLint-clean under a consumer's rules.** Consumers lint `.agents/skills/` (`eqeqeq`, `prefer-const`, `no-unused-vars`, `no-empty`, `no-unused-expressions`, `no-unsafe-finally`). Run a consumer's ESLint on a copy of `scripts/` before finishing.
+- **ESLint-clean under a consumer's rules.** Consumers lint `.agents/skills/` (`eqeqeq`, `prefer-const`, `no-unused-vars`, `no-empty`, `no-unused-expressions`, `no-unsafe-finally`). Run a consumer's ESLint on a copy of `scripts/` before finishing, with the two vendored bundles removed from the copy: minified code cannot meet a hand-written config, which is why every consumer that lints or formats anything ignores `.agents/skills/`.
 - **Node 18.** No newer API than the oldest supported release has.
 - **A new `check` rule fails old cards in every consumer.** Their full `check` runs in CI. Say so in the commit message, and run `plans.mjs check` in each consumer before you ship.
 - **A change to `board.json` fields or their meaning** needs a reader for the old file, or a statement to consumers.

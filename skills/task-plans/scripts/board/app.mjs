@@ -10,15 +10,17 @@ import {
   dropAnchor,
   esc,
   filtering,
-  inline,
   lanesOf,
   layout,
-  md,
   overview,
   repoLabel,
   stripFront,
   targets,
 } from "./view.mjs";
+import { createRenderer } from "./markdown.mjs";
+
+// The page has a window, so raw HTML inside an artifact is cleaned rather than escaped.
+const markdown = createRenderer(window);
 
 const token = (/#([0-9a-f]{8,})/.exec(location.hash) ?? [])[1] ?? "";
 // A note may carry its priority as a tag: "[critical] fix the login page".
@@ -216,7 +218,7 @@ function column(c) {
       .join("");
   } else if (c.lanes) {
     body = lanesOf(c.items)
-      .map((lane) => `<p class="lane p-${lane.key.toLowerCase()}">${lane.key === "none" ? "no priority" : lane.key}</p>${lane.cards.map(card).join("")}`)
+      .map((lane) => `<p class="lane p-${esc(lane.key.toLowerCase())}">${lane.key === "none" ? "no priority" : esc(lane.key)}</p>${lane.cards.map(card).join("")}`)
       .join("");
   } else body = c.items.map(card).join("");
   const more = c.folded ? `<button type=button class=more data-col=${c.key}>show ${c.hidden} more</button>` : "";
@@ -227,7 +229,7 @@ function column(c) {
 function card(c) {
   const days = ageDays(c);
   const flags = [
-    c.priority ? `<span class="prio p-${c.priority.toLowerCase()}">${c.priority}</span>` : "",
+    c.priority ? `<span class="prio p-${esc(c.priority.toLowerCase())}">${esc(c.priority)}</span>` : "",
     c.blocked ? `<span class=flag-blocked title="${esc(c.blocked)}">blocked</span>` : "",
     c.waitingOn?.length ? `<span class=flag-wait title="waits on: ${esc(c.waitingOn.map((d) => d.summary).join("; "))}">waits on ${c.waitingOn.length}</span>` : "",
     days !== null ? `<span class=age title="in this column since ${esc(c.since ?? c.created)}">${ageText(days)}</span>` : "",
@@ -260,7 +262,7 @@ function notesBody(c) {
     .map((note) => {
       const head = note.section && note.section !== section ? `<p class=lane>${esc(note.section)}</p>` : "";
       section = note.section;
-      return `${head}<article class="card note" data-n=${note.n}><p>${inline(note.text)}</p>
+      return `${head}<article class="card note" data-n=${note.n}><p>${markdown.renderInline(note.text)}</p>
         <div class="acts w"><button type=button data-act=promote>promote</button><button type=button data-act=drop>drop</button></div></article>`;
     })
     .join("");
@@ -322,7 +324,7 @@ async function openDrawer(path, { keepScroll = false } = {}) {
     .map((d) => `<li><button type=button class=link data-goto="${esc(d.path)}">${esc(d.summary)}</button> <span class=meta>${esc(d.status)}</span></li>`)
     .join("");
   const steps = c.steps
-    .map((s) => `<li><label><input type=checkbox data-n=${s.n}${s.done ? " checked" : ""}${canWrite() ? "" : " disabled"}> <span class=${s.done ? "done-step" : ""}>${inline(s.text)}</span></label></li>`)
+    .map((s) => `<li><label><input type=checkbox data-n=${s.n}${s.done ? " checked" : ""}${canWrite() ? "" : " disabled"}> <span class=${s.done ? "done-step" : ""}>${markdown.renderInline(s.text)}</span></label></li>`)
     .join("");
   const born = c.moves[0] && !c.moves[0].from ? c.moves[0] : null;
   const history = [
@@ -355,7 +357,7 @@ async function openDrawer(path, { keepScroll = false } = {}) {
     <form id=plan-form class="row w"><input id=plan-text placeholder="add a Plan item" aria-label="new Plan item"><button>add</button></form>
     <h3 class=lbl>History</h3><ul class=history>${history}</ul>
     <h3 class=lbl>File <button type=button data-act=edit class="w small">edit file</button></h3>
-    <div id=file><div class=md>${md(stripFront(c.content))}</div></div>`;
+    <div id=file><div class=md>${markdown.render(stripFront(c.content))}</div></div>`;
   if (keepScroll) $("dbody").scrollTop = scroll;
 }
 

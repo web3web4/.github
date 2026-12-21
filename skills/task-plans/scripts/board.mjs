@@ -25,6 +25,9 @@ const FILES = {
   "/board.css": ["board.css", "text/css"],
   "/app.mjs": ["app.mjs", "text/javascript"],
   "/view.mjs": ["view.mjs", "text/javascript"],
+  "/markdown.mjs": ["markdown.mjs", "text/javascript"],
+  "/markdown-it.mjs": ["markdown-it.mjs", "text/javascript"],
+  "/purify.mjs": ["purify.mjs", "text/javascript"],
 };
 const MAX_BODY = 2 * 1024 * 1024;
 const POLICY =

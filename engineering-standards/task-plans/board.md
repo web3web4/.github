@@ -17,7 +17,7 @@ It prints the repositories it shows and one URL, and serves `http://127.0.0.1:<p
 - `--name NAME` is who the board records as the mover and the author of new cards. The default is `git config user.name` of each repository, else `person`.
 - `--repo PATH` and `--no-scan` choose the repositories; see [Many repositories](#many-repositories).
 
-The page is four static files from the skill's `scripts/board/` folder. No file from the repository is served, nothing is fetched from a network, and a content security policy forbids inline script and style. Only `127.0.0.1`, `localhost` and `[::1]` are accepted as the `Host`, and every write must carry the token.
+The page is static files from the skill's `scripts/board/` folder, including the two libraries that render an artifact. No file from the repository is served, nothing is fetched from a network, and a content security policy forbids inline script and style. Only `127.0.0.1`, `localhost` and `[::1]` are accepted as the `Host`, and every write must carry the token.
 
 The page follows the files by itself: it polls a fingerprint of each tree every few seconds and redraws when an agent moves a card, ticks a step or adds a note. An open drawer follows its card to another column, and a note you are typing survives the redraw. The dot beside the title is green while the server answers and red when it has stopped.
 
@@ -76,7 +76,7 @@ Click a card to open it from the right.
 - **Fields** — `summary`, `issue` and `pr` in the artifact's frontmatter.
 - **Plan** — the `- [ ]` items under `## Plan` as checkboxes, and a box to add an item.
 - **History** — when the card was created, and every move with who made it.
-- **File** — the rendered artifact. `edit file` turns it into a text editor over the whole file; `save file` refuses text that breaks the template (no frontmatter, a status written in the file, an empty Outcome in `review` or `done`).
+- **File** — the rendered artifact. Markdown becomes HTML: headings, lists, task ticks, tables with their column alignment, quotes and fenced code. HTML inside an artifact is cleaned first, so a script, a form or an event handler shows as text; a link to a web address (`http://` or `https://`) opens in a new tab with no access to the board, and every other link, whether written in Markdown or as an HTML tag, is not followed: a Markdown link to a file is shown as its path, since the board serves no repository file. A table that is wider than the drawer scrolls inside its own box. `edit file` turns it into a text editor over the whole file; `save file` refuses text that breaks the template (no frontmatter, a status written in the file, an empty Outcome in `review` or `done`).
 
 The drawer keeps the hash of the file it was drawn from and sends it with every write. If the file changed on disk meanwhile — an agent edited it, or another tab did — the write is refused, nothing is written, and the drawer reloads. While you edit, a warning appears as soon as the file changes underneath you.
 

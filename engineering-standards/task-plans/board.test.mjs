@@ -1,6 +1,7 @@
 // Tests for skills/task-plans/scripts/board.mjs and its page. Run: node --test engineering-standards/task-plans/board.test.mjs
 // The server is tested over real HTTP, in-process and as a started process. The page's logic lives in
-// board/view.mjs, which has no DOM and is imported here directly. Not shipped to consumers.
+// board/view.mjs, which has no DOM and is imported here directly, and so is the preview renderer
+// with no window, where raw HTML is escaped instead of sanitised. Not shipped to consumers.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -14,6 +15,9 @@ const SCRIPTS = fileURLToPath(new URL("../../skills/task-plans/scripts/", import
 const BOARD = join(SCRIPTS, "board.mjs");
 const { createApp } = await import(BOARD);
 const view = await import(join(SCRIPTS, "board", "view.mjs"));
+const { createRenderer } = await import(join(SCRIPTS, "board", "markdown.mjs"));
+// No window, so this renderer escapes raw HTML; with one, DOMPurify cleans it instead.
+const markdown = createRenderer(null);
 const FRONT = "---\ncreated: 2026-01-01 10:00\n---\n\n";
 const OUTCOME = "\n---\n\n## Outcome\n\nDone.\n";
 const TOKEN = "0123456789abcdef";
@@ -65,7 +69,7 @@ const stateOf = (dir) =>
 
 // ------------------------------------------------------------------ server
 
-test("GET / and the three assets are the only files served, with a strict content policy", async () => {
+test("GET / and the page assets are the only files served, with a strict content policy", async () => {
   const { call } = await serve(tree());
   const page = await call("/");
   assert.equal(page.status, 200);
@@ -73,14 +77,16 @@ test("GET / and the three assets are the only files served, with a strict conten
   assert.match(page.headers.get("content-security-policy"), /script-src 'self'/);
   assert.match(page.text, /<script type="module" src="\/app\.mjs"><\/script>/);
   assert.doesNotMatch(page.text, /<script>|style=/, "no inline script or style, so the policy can forbid both");
-  for (const asset of ["/app.mjs", "/view.mjs", "/board.css"]) assert.equal((await call(asset)).status, 200, asset);
+  for (const asset of ["/app.mjs", "/view.mjs", "/markdown.mjs", "/markdown-it.mjs", "/purify.mjs", "/board.css"])
+    assert.equal((await call(asset)).status, 200, asset);
   for (const path of ["/plans.mjs", "/lib/ops.mjs", "/../plans.mjs", "/task-plans/board.json", "/index.html"]) assert.equal((await call(path)).status, 404, path);
 });
 
 test("the page script parses, and every element it looks up exists in the page or in markup it writes", () => {
   const app = readFileSync(join(SCRIPTS, "board", "app.mjs"), "utf8");
   const html = readFileSync(join(SCRIPTS, "board", "index.html"), "utf8");
-  for (const file of ["app.mjs", "view.mjs"]) assert.equal(spawnSync(process.execPath, ["--check", join(SCRIPTS, "board", file)]).status, 0, file);
+  const files = ["app.mjs", "view.mjs", "markdown.mjs", "markdown-it.mjs", "purify.mjs"];
+  for (const file of files) assert.equal(spawnSync(process.execPath, ["--check", join(SCRIPTS, "board", file)]).status, 0, file);
   const ids = [...app.matchAll(/\$\("([\w-]+)"\)/g)].map((m) => m[1]);
   for (const id of new Set(ids)) assert.ok(html.includes(`id="${id}"`) || app.includes(`id=${id}`) || app.includes(`.id = "${id}"`), `#${id} is looked up but never created`);
 });
@@ -451,14 +457,45 @@ test("priority and blocked filters, lanes, ages, targets and the drop position",
   assert.deepEqual(view.dropAnchor([], 10), {});
 });
 
-test("the Markdown preview escapes HTML, opens only http(s) links, and shows a relative link as text", () => {
-  const html = view.md(view.stripFront("---\nsummary: x\n---\n## Plan\n\n- [x] Done <b>\n- [ ] [site](https://example.com) and [file](../a.md)\n\n```\n<script>\n```\n[bad](javascript:alert(1))\n"));
+test("the Markdown preview renders tables, lists and quotes, and escapes raw HTML when there is no window", () => {
+  const html = markdown.render(
+    view.stripFront(
+      "---\nsummary: x\n---\n## Plan\n\n| area | owner |\n| --- | ---: |\n| core | a |\n\n1. one\n2. two\n\n> a **note**\n\n---\n\n```\n<script>\n```\n",
+    ),
+  );
   assert.doesNotMatch(html, /summary: x/);
-  assert.match(html, /<h2>Plan<\/h2><ul><li>☑ Done &lt;b&gt;<\/li>/);
-  assert.match(html, /<a href="https:\/\/example\.com" target="_blank" rel="noopener noreferrer">site<\/a>/);
-  assert.match(html, /<span>file<\/span> <code>\.\.\/a\.md<\/code>/);
+  assert.match(html, /<h2>Plan<\/h2>/);
+  assert.match(html, /<table>[\s\S]*<thead>[\s\S]*<th>area<\/th>[\s\S]*<th data-align="right">owner<\/th>[\s\S]*<td data-align="right">a<\/td>[\s\S]*<\/table>/);
+  assert.match(html, /<div class=tablewrap><table>[\s\S]*<\/table>\n<\/div>/, "a table scrolls in its own box and stays a table");
+  assert.match(html, /<ol>[\s\S]*<li>one<\/li>[\s\S]*<li>two<\/li>/);
+  assert.match(html, /<blockquote>[\s\S]*<p>a <strong>note<\/strong>/);
+  assert.match(html, /<hr>/);
   assert.match(html, /<pre><code>&lt;script&gt;\n<\/code><\/pre>/);
-  assert.doesNotMatch(html, /href="javascript/);
+});
+
+test("the preview escapes raw HTML, ticks task markers, opens only http(s) links and shows a relative link as a path", () => {
+  const html = markdown.render(
+    "- [x] Done <b>\n- [ ] open\n- [ ] a [GitHub](https://example.com) task and [file](../a.md) and [bad](javascript:alert(1))\n\n<details><summary>more<\/summary>hidden<\/details>\n\n![sheet](./img/x.png)\n",
+  );
+  assert.match(html, /<li>☑ Done &lt;b&gt;<\/li>/);
+  assert.match(html, /<li>☐ open<\/li>/);
+  assert.match(html, /<li>☐ a <a href="https:\/\/example\.com" target="_blank" rel="noopener noreferrer">GitHub<\/a>/);
+  assert.match(html, /<span class="linktext">file<\/span> <code class="path">\.\.\/a\.md<\/code>/);
+  assert.match(html, /&lt;details&gt;&lt;summary&gt;more/);
+  assert.match(html, /<span class=image>sheet <code class=path>\.\/img\/x\.png<\/code><\/span>/);
+  assert.doesNotMatch(html, /href="javascript|<img|<details/, "no script link, no image the board cannot serve");
+  const odd = markdown.render("[a](http:evil) [b](//evil.example/x) [c](#top)");
+  assert.doesNotMatch(odd, /<a /, "only an address with // after http(s): is followed");
+  assert.match(odd, /<code class="path">http:evil<\/code>[\s\S]*<code class="path">\/\/evil\.example\/x<\/code>[\s\S]*<code class="path">#top<\/code>/);
+});
+
+test("an inline render makes no block elements, for a note or a Plan item", () => {
+  const html = markdown.renderInline("a [low] note: fix the [login](https://example.com) page **now**");
+  assert.equal(html, `a [low] note: fix the <a href="https://example.com" target="_blank" rel="noopener noreferrer">login</a> page <strong>now</strong>`);
+  assert.doesNotMatch(html, /<\/?p>/);
+  // plans.mjs strips the "- [ ]" of a Plan step before the board sees the text, so a box that
+  // survives into an inline render is a thing the note means, not a task marker.
+  assert.equal(markdown.renderInline("write \`- [ ] item\` at the top"), "write <code>- [ ] item</code> at the top");
 });
 
 test("the view across repositories shows doing and review, one lane per repository, and filters like the board", () => {

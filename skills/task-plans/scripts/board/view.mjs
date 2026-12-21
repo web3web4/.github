@@ -1,5 +1,6 @@
 // The board's view model: what each column shows for given data and filters. Pure functions with no
-// DOM, so the same file runs in the page and in the Node tests.
+// DOM, so the same file runs in the page and in the Node tests. Rendering an artifact is
+// ./markdown.mjs, which needs a window to sanitise the HTML inside it.
 
 export const PRIORITIES = ["critical", "high", "medium", "low"];
 // Screen order: the notes pile, the flow of work left to right, and the parked pile at the edge.
@@ -152,73 +153,4 @@ export function dropAnchor(boxes, y) {
 export function stripFront(text) {
   const m = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/.exec(text);
   return m ? text.slice(m[0].length) : text;
-}
-
-/** Enough Markdown for an artifact: headings, fences, lists, checkboxes, rules, code, bold, links. */
-export function md(src) {
-  const out = [];
-  let fence = null;
-  let list = false;
-  const endList = () => {
-    if (list) out.push("</ul>");
-    list = false;
-  };
-  for (const line of String(src).split(/\r?\n/)) {
-    const f = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fence) {
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length) {
-        fence = null;
-        out.push("</code></pre>");
-      } else out.push(`${esc(line)}\n`);
-      continue;
-    }
-    if (f) {
-      endList();
-      fence = f[1];
-      out.push("<pre><code>");
-      continue;
-    }
-    const h = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (h) {
-      endList();
-      out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
-      continue;
-    }
-    const li = /^\s*[-*]\s+(\[[ xX]\]\s*)?(.*)$/.exec(line);
-    if (li) {
-      if (!list) out.push("<ul>");
-      list = true;
-      const box = li[1] ? (/\[[xX]\]/.test(li[1]) ? "☑ " : "☐ ") : "";
-      out.push(`<li>${box}${inline(li[2])}</li>`);
-      continue;
-    }
-    if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) {
-      endList();
-      out.push("<hr>");
-      continue;
-    }
-    if (list && /^\s+\S/.test(line)) {
-      out[out.length - 1] = out[out.length - 1].replace(/<\/li>$/, ` ${inline(line.trim())}</li>`);
-      continue;
-    }
-    endList();
-    if (line.trim()) out.push(`<p>${inline(line)}</p>`);
-  }
-  endList();
-  if (fence) out.push("</code></pre>");
-  return out.join("");
-}
-
-export function inline(text) {
-  let s = esc(text);
-  s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
-  s = s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_whole, label, href) =>
-    // The board serves no repository file, so a relative link is shown as text: following it would
-    // leave the board and drop the token in the URL fragment.
-    /^https?:\/\//i.test(href)
-      ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`
-      : `<span>${label}</span> <code>${href}</code>`,
-  );
-  return s;
 }
