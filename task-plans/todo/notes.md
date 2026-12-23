@@ -5,7 +5,7 @@ work — the user decides what graduates into an artifact.
 
 - `node --test <directory>` fails with "Cannot find module" in a repo that has
   no package manifest (Node 22). Use the glob form:
-  `node --test engineering-standards/task-plans/*.test.mjs`. The workflows and
+  `node --test tests/task-plans/*.test.mjs`. The workflows and
   READMEs already do.
 - When a test checks generated or served code, feed it the bytes the machine
   receives, not a hand-parsed copy of the source. The inline-script test read
@@ -87,3 +87,4 @@ work — the user decides what graduates into an artifact.
   once and coloured by destination, leaves the card looking like the thing.
 - A container that carries a data-* flag (the drawer's `data-open="true"`) matches `closest('[data-open]')` from every click inside it. Give link-like attributes names no container uses (`data-goto`), or every click in the drawer fires the link handler with the flag's value.
 - A CSS rule that sets `display` on an element type (`label { display: flex }`) beats the `hidden` attribute, because the browser hides it with a plain `display: none` of lower specificity. A page that toggles `hidden` needs `[hidden] { display: none !important; }`.
+- A fresh clone of a newly adopted repository has no empty category folders, so `plans.mjs new` refuses a category until one card in it is committed; the message says to create the folder

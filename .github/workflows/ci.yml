@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # A local path, so a change to the standards workflow is tested on itself.
+  standards:
+    uses: ./.github/workflows/standards.yml
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run the tests
+        run: node --test tests/*/*.test.mjs
+
+      - name: Lint Markdown
+        if: ${{ !cancelled() }}
+        run: npx --yes markdownlint-cli2 "**/*.md"

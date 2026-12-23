@@ -1,48 +1,22 @@
 name: Standards
 
-# This repo publishes agents-md-check.yml. Running it here keeps the standard
-# honest: the file that tells other repos what AGENTS.md must contain is checked
-# against the same rules.
+# The reusable workflow a repository calls to check that it meets the standards.
+# Every check runs even when an earlier one fails, so one run shows all problems.
 #
-# skills-drift and task-plans-check are not called. This repository is the
-# source of the skills, so it has skills/ rather than a vendored .agents/skills/
-# and no skills-lock.json. The task-plans-tests job runs check from skills/.
+# This repository calls it too, from ci.yml. It is the source of the skills, so
+# it reads them from skills/ and has no installed copy to compare.
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
-  agents-md:
-    uses: web3web4/.github/.github/workflows/agents-md-check.yml@main
-    with:
-      verifyScripts: false # no package.json in this repo
-
-  markdownlint:
+  check:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Lint Markdown
-        run: npx --yes markdownlint-cli2 "**/*.md"
-
-  actionlint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download actionlint
-        id: get_actionlint
-        run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash)
-        shell: bash
-
-      - name: Lint GitHub Actions
-        run: ${{ steps.get_actionlint.outputs.executable }} -color
-        shell: bash
-
-  local-llm-tests:
-    runs-on: ubuntu-latest
+    env:
+      SKILLS_DIR: ${{ github.repository == 'web3web4/.github' && 'skills' || '.agents/skills' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,20 +24,167 @@ jobs:
         with:
           node-version: 22
 
-      - name: Test the local LLM script
-        run: node --test engineering-standards/local-llm/ask.test.mjs
+      # The skills to compare are the ones skills-lock.json records as installed
+      # from here, so an optional skill needs no configuration.
+      - name: Installed skills match this standards repository
+        if: ${{ !cancelled() && env.SKILLS_DIR == '.agents/skills' }}
+        run: |
+          set -uo pipefail
+          err() { echo "::error file=skills-lock.json::$1"; }
+          install="npx skills add web3web4/.github --skill <name> --copy -a github-copilot -y"
 
-  task-plans-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+          if [ ! -f skills-lock.json ]; then
+            err "skills-lock.json is missing. Commit it with .agents/skills/."
+            exit 1
+          fi
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
+          failed=0
+          # A local-path install records a machine-specific path, which breaks
+          # `npx skills update` for everyone else.
+          if grep -q '"sourceType": *"local"' skills-lock.json; then
+            err "skills-lock.json records a local install source. Reinstall from GitHub: $install"
+            failed=1
+          fi
 
-      - name: Test the task-plans scripts
-        run: node --test engineering-standards/task-plans/*.test.mjs
+          skills=$(jq -r '.skills | to_entries[] | select(.value.source | test("web3web4/\\.github")) | .key' skills-lock.json)
+          if [ -z "$skills" ]; then
+            err "No skill from web3web4/.github is installed. Run: $install"
+            exit 1
+          fi
 
-      - name: Check this repository's artifacts
-        run: node skills/task-plans/scripts/plans.mjs check
+          upstream="$(mktemp -d)"
+          if ! git clone -q --depth 1 https://github.com/web3web4/.github.git "$upstream"; then
+            err "Could not fetch web3web4/.github."
+            exit 1
+          fi
+
+          for skill in $skills; do
+            installed=".agents/skills/$skill"
+            if [ ! -d "$installed" ]; then
+              err "Skill '$skill' is in skills-lock.json but not installed. Run: $install"
+              failed=1
+            elif [ ! -d "$upstream/skills/$skill" ]; then
+              err "Skill '$skill' no longer exists in web3web4/.github. Remove it."
+              failed=1
+            # The installer skips these names, so they are not differences.
+            elif ! diff -ru -x metadata.json -x .git -x __pycache__ "$upstream/skills/$skill" "$installed"; then
+              err "Skill '$skill' differs from web3web4/.github. Never edit an installed skill: run 'npx skills update' and commit the result."
+              failed=1
+            else
+              echo "OK  $skill"
+            fi
+          done
+          exit $failed
+
+      # The task-plans skill sends every agent to `## Commands` for the quality
+      # gates, so an unfilled or stale AGENTS.md silently disables them.
+      - name: AGENTS.md is filled in
+        if: ${{ !cancelled() }}
+        run: |
+          set -uo pipefail
+          failed=0
+          err() { echo "::error file=AGENTS.md::$1"; failed=1; }
+
+          if [ ! -f AGENTS.md ]; then
+            echo "::error::AGENTS.md is missing from the repo root. See https://github.com/web3web4/.github/blob/main/adoption/AGENTS-template.md"
+            exit 1
+          fi
+
+          if [ -f AGENTS-init.md ]; then
+            err "AGENTS-init.md is still present. Setup is a one-time procedure — finish it and delete the file."
+          fi
+
+          if grep -qF '**Setup guide:**' AGENTS.md; then
+            err "AGENTS.md still carries the 'Setup guide' pointer to AGENTS-init.md. Remove it."
+          fi
+
+          # Setup comments guide the first fill-in. A survivor costs every agent session
+          # context and usually marks a step that was never done.
+          if hits=$(grep -nF -- '<!-- Setup:' AGENTS.md); then
+            err "AGENTS.md still has a '<!-- Setup:' comment. Do what it says, then delete it:"
+            echo "$hits"
+          fi
+
+          # Placeholders shipped by the template. Any survivor means an unfilled section.
+          # Kept deliberately narrow: `[status]` and `[category]` are legitimate prose in
+          # a finished AGENTS.md, so matching them would fail every healthy repo.
+          while IFS= read -r placeholder; do
+            [ -z "$placeholder" ] && continue
+            if hits=$(grep -nF -- "$placeholder" AGENTS.md); then
+              err "AGENTS.md still contains the template placeholder '$placeholder':"
+              echo "$hits"
+            fi
+          done <<'PLACEHOLDERS'
+          [Project Name]
+          [app/package]
+          `[Development —
+          `[spec path]`
+          @[org]/[package]
+          PLACEHOLDERS
+
+          if hits=$(grep -nE '(^| )\.\.\.$' AGENTS.md); then
+            err "AGENTS.md has an unreplaced '...' placeholder:"
+            echo "$hits"
+          fi
+
+          for section in "Project Overview" "Project Status" "Project Type" "Development Rules" "Commands"; do
+            grep -qF -- "## $section" AGENTS.md || err "AGENTS.md is missing the required section '## $section'."
+          done
+
+          [ $failed -eq 0 ] && echo "OK  AGENTS.md structure"
+          exit $failed
+
+      - name: Every pnpm script under Commands exists
+        if: ${{ !cancelled() }}
+        run: |
+          set -uo pipefail
+
+          if [ ! -f package.json ]; then
+            echo "No root package.json, so there are no scripts to verify."
+            exit 0
+          fi
+
+          # The `## Commands` section only, up to the next `## ` heading.
+          commands=$(awk '/^## Commands[[:space:]]*$/ {inside=1; next} /^## / {inside=0} inside' AGENTS.md)
+
+          if [ -z "$commands" ]; then
+            echo "::error file=AGENTS.md::The '## Commands' section is empty. The task-plans skill reads it to find this project's quality gates."
+            exit 1
+          fi
+
+          # `pnpm run x` and `pnpm x` are the same call. Normalise, then take the
+          # first token after `pnpm`. Flags (`--filter`, `-w`) never match, so
+          # workspace-scoped calls are skipped on purpose — they are not root scripts.
+          scripts=$(printf '%s\n' "$commands" \
+            | sed 's/pnpm run /pnpm /g' \
+            | { grep -oE '\bpnpm [a-z][a-zA-Z0-9:._-]*' || true; } \
+            | awk '{print $2}' \
+            | sort -u)
+
+          # pnpm's own subcommands, not package scripts.
+          builtins=" add audit bin config create deploy dlx doctor env exec fetch import init install licenses link list ls outdated pack patch prune publish rebuild remove root server setup store unlink update why "
+
+          failed=0
+          for script in $scripts; do
+            case "$builtins" in *" $script "*) continue ;; esac
+            if ! jq -e --arg s "$script" '.scripts // {} | has($s)' package.json > /dev/null; then
+              echo "::error file=AGENTS.md::'## Commands' lists 'pnpm $script', which is not a script in the root package.json. Fix the command or remove it — agents run this section as the quality gates."
+              failed=1
+            else
+              echo "OK  pnpm $script"
+            fi
+          done
+
+          exit $failed
+
+      # Runs the installed copy of the script, so the rules match the skill
+      # version the repository has.
+      - name: task-plans artifacts follow the skill
+        if: ${{ !cancelled() }}
+        run: node "$SKILLS_DIR/task-plans/scripts/plans.mjs" check
+
+      - name: Workflows are valid
+        if: ${{ !cancelled() }}
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash)
+          ./actionlint -color

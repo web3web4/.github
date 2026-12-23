@@ -2,18 +2,20 @@
 
 ## Project Overview
 
-**web3web4/.github** is the organization's shared standards repository. Nothing here runs as a service; everything here is consumed by other repositories. The three executables are scripts that ship inside their skills and have tests: `local-llm-delegation/scripts/ask.mjs`, `task-plans/scripts/plans.mjs`, and `task-plans/scripts/board.mjs`. The two task-plans scripts share their rules in `task-plans/scripts/lib/`, and the board's page is in `task-plans/scripts/board/`.
+**web3web4/.github** is the organization's shared standards repository. Nothing here runs as a service; everything here is consumed by other repositories. The only code is the scripts that ship inside the skills.
 
-- **engineering-standards/** - The standards themselves. `adoption/` holds the prompts and the `AGENTS.md` and setup templates other repos copy, `conventions/` holds the one-rule conventions, and a standard with setup steps, scripts, or tests of its own gets its own folder (`local-llm/`).
-- **skills/** - Agent skills published through the [`skills` CLI](https://github.com/vercel-labs/skills): `task-plans`, `prompt-authoring-guide`, and the optional `local-llm-delegation`. Consuming repos vendor them into `.agents/skills/`.
-- **prompt-library/** - Prompts for shaping an LLM's answer, to take and use as they are or edit. Coupled to nothing in this repo, which is why they sit outside `engineering-standards/`.
-- **.github/workflows/** - Reusable workflows called by consuming repos: `skills-drift.yml`, `agents-md-check.yml` and `task-plans-check.yml`.
+- **adoption/** - What a repository copies to adopt the standards: the setup procedure and the `AGENTS.md` template.
+- **conventions/** - One-rule conventions.
+- **skills/** - Agent skills published through the [`skills` CLI](https://github.com/vercel-labs/skills) and vendored into `.agents/skills/`. `local-llm-delegation` is optional.
+- **docs/**, **tests/** - One folder per skill, named like the skill. `tests/adoption/` checks the `AGENTS.md` template against `standards.yml`.
+- **prompt-library/** - Every prompt a person pastes into an agent or a chat.
+- **.github/workflows/** - `standards.yml`, the reusable workflow that consuming repos call, and `ci.yml`, this repository's own.
 - **profile/README.md** - The organization profile page GitHub renders at `github.com/web3web4`.
 - **task-plans/** - This repository's own work artifacts.
 
 ## Project Status
 
-Active. The standards are in use across several organization repositories, which pin the reusable workflows at `@main`.
+Active. The standards are in use across several organization repositories, which call the reusable workflow at `@main`.
 
 ## Project Type
 
@@ -21,31 +23,26 @@ Active. The standards are in use across several organization repositories, which
 
 ## Development Rules
 
-Every file under `engineering-standards/`, `skills/`, and `.github/workflows/` is a shipped asset. A change here changes other repositories the next time they run `npx skills update`, copy a template, or trigger CI. Treat edits accordingly.
+Every file under `adoption/`, `conventions/`, `skills/`, and `.github/workflows/` is a shipped asset: other repositories copy, install, or call it.
 
-- **Skills carry no project-specific content**: A skill defines a process; the consuming project defines the details. Never name a repository, stack, command, or file path that only exists in one project. Anything that legitimately varies per project belongs in that project's `AGENTS.md` under `Development Rules`, `Commands`, or `Git`.
-- **Skill edits cause drift downstream**: `skills-drift.yml` compares a consumer's vendored copy byte-for-byte against this repo. Cosmetic edits to `skills/` — reflowing a line, fixing whitespace — fail CI in every consumer until they update. Change a skill for substance, not for tidiness.
-- **The template and its checker move together**: `agents-md-check.yml` greps `AGENTS.md` for literal placeholder strings and required section headings shipped by `adoption/templates/AGENTS-template.md`. Renaming a section or rewording a placeholder in the template without updating the workflow lets unfilled repos pass, and renaming one in the workflow without the template fails healthy repos. Change both, in the same commit.
-- **The adoption path is three files, not one**: `adoption/templates/AGENTS-template.md`, `adoption/templates/AGENTS-init.md`, and `adoption/prompts.md` describe the same procedure to three audiences. A change to any one of them needs the other two checked.
-- **Reusable workflows are a public interface**: Consumers pin `@main`. Adding an input with a default is safe; renaming or removing one breaks their CI on the next push. Keep defaults backward compatible and say so in the commit message when they change.
-- **Template naming**: Template files keep the filename they will have at their destination, so the copy step is obvious. `AGENTS.md` is the single exception and ships as `AGENTS-template.md`, because agent tools load `AGENTS.md` by name from the nearest directory upward — a file with that name under `adoption/templates/` would silently govern any agent editing this repo.
-- **Prompts have three homes, and the difference is coupling**: `engineering-standards/adoption/prompts.md` drives an agent through this repo's templates and cannot work without them. `prompt-library/` is coupled to nothing and sits at the root for that reason. A prompt that hands one task to an agent lives in that repo's `task-plans/others/prompts/` and follows the `prompt-authoring-guide` skill. Do not mix them, and do not move one closer to another because the names rhyme.
-- **The local LLM script, its docs, and its test move together**: `skills/local-llm-delegation/scripts/ask.mjs`, its `--help` text, `skills/local-llm-delegation/SKILL.md`, `engineering-standards/local-llm/README.md`, and `engineering-standards/local-llm/ask.test.mjs` describe one contract: the exit codes and the variable names. Change one and check the other four. Variable names are a public interface that every member's config file uses, so add new ones and do not rename or remove one without a stated migration. Keep `SKILL.md` at 40 lines or fewer and `--help` at 25 or fewer, because agents pay for those lines on every use. Keep the test outside `skills/`, because consumers receive everything inside a skill folder.
-- **The task-plans skill, its scripts, their docs and their tests move together**: they describe one contract (the commands, the artifact shape, the columns, the `board.json` fields, what `check` reports). Before you change any of them, read [`engineering-standards/task-plans/MAINTAINING.md`](engineering-standards/task-plans/MAINTAINING.md): it holds the line budgets that keep the skill cheap for agents, the module map, the constraints (ESLint-clean under consumers' rules, no dependency, Node 18) and what to tell consumers. Keep tests outside `skills/`.
+- **Breaking changes**: Before a change that would break a repository using this one (a renamed path, command, input, or variable, a changed file format, a check that fails existing files), ask whether a breaking change is expected. If it is, make the cleanest change and say in the commit message what breaks. If it is not, stay compatible.
+- **The template and its checker move together**: `standards.yml` greps `AGENTS.md` for literal placeholder strings and required section headings shipped by `adoption/AGENTS-template.md`. Renaming a section or rewording a placeholder in the template without updating the workflow lets unfilled repos pass, and renaming one in the workflow without the template fails healthy repos. Change both, in the same commit.
+- **The adoption path is three files, not one**: `adoption/AGENTS-template.md`, `adoption/AGENTS-init.md`, and `prompt-library/adoption.md` describe the same procedure to three audiences. A change to any one of them needs the other two checked.
+- **Template naming**: Template files keep the filename they will have at their destination, so the copy step is obvious. `AGENTS.md` is the single exception and ships as `AGENTS-template.md`, because agent tools load `AGENTS.md` by name from the nearest directory upward — a file with that name under `adoption/` would silently govern any agent editing this repo. No other file may use that name in any letter case, since macOS treats `agents.md` as `AGENTS.md`.
+- **Prompts**: Every prompt a person pastes lives in `prompt-library/`. A prompt that hands one task to an agent belongs in the target repo's `task-plans/others/prompts/` (`prompt-authoring-guide` skill).
+- **Changing a skill**: Read [`docs/MAINTAINING.md`](docs/MAINTAINING.md) first, then `docs/<skill>/MAINTAINING.md` if it exists. Tests are in `tests/<skill>/`.
 - **Where a new standard goes**:
-  - A small rule (one tool or one decision) is one file in `engineering-standards/conventions/`, about 60 lines or fewer, in a fixed shape: a one-sentence rule, `## Why?` naming the failure it prevents, `## Implementation` with copy-paste steps.
-  - A standard with its own setup, scripts, or tests is a folder named for it at the top level of `engineering-standards/`, with a `README.md` and its assets beside it.
-  - Adoption material (prompts, templates) lives in `engineering-standards/adoption/`.
-  - A new convention also needs one line in `adoption/templates/agents-instructions/architecture-reference.md`, one bullet in `adoption/templates/AGENTS-init.md` step 6, and one entry in the `engineering-standards/README.md` index.
+  - A small rule (one tool or one decision) is one file in `conventions/`, about 60 lines or fewer, in a fixed shape: a one-sentence rule, `## Why?` naming the failure it prevents, `## Implementation` with copy-paste steps.
+  - A standard with scripts or a process of its own is a skill: `skills/<name>/`, with `docs/<name>/` and `tests/<name>/`.
+  - A file a repository copies to adopt the standards lives in `adoption/`.
+  - A new convention also needs one line in `adoption/agents-instructions/architecture-reference.md` and one entry in `README.md`.
 - **Markdown style**: Prose is not hard-wrapped; one paragraph is one line. Text inside a fenced block that a person will copy into a chat wraps at roughly 80 characters. Dash bullets, asterisk emphasis. No Prettier — it rewrites emphasis markers and re-pads tables.
 - **No legacy context**: Documentation describes the current standard only. Do not explain what a template used to contain or how a workflow used to behave. Write for someone who arrived today.
 - **Accuracy over completeness**: Do not document a command, input, or path you have not verified exists. In a standards repo, an invented rule propagates.
 
 ### Non-negotiables
 
-- Never edit a file under `skills/` to fix formatting alone. It breaks `skills-drift` for every consumer.
-- Never change a placeholder string or required section in `adoption/templates/AGENTS-template.md` without making the matching change in `.github/workflows/agents-md-check.yml`.
-- Never remove or rename a `workflow_call` input in a reusable workflow without a stated migration.
+- Never change a placeholder string or required section in `adoption/AGENTS-template.md` without making the matching change in `.github/workflows/standards.yml`.
 - Never perform a git write operation without explicit, per-operation approval.
 
 ## AI Agent Workflow (The "task-plans" system)
@@ -57,7 +54,7 @@ Plans, task breakdowns, investigation notes, and progress logs are Markdown arti
 - **The board is state, not a source of work**: Never pick work from the `task-plans` board on your own. Take the top card only when the user says to take the next task, or to work or review the board on your own; the skill says how. The user attaches or names the artifact when one is relevant.
 - **Park stray findings**: Append one short entry to [`task-plans/todo/notes.md`](task-plans/todo/notes.md) and continue the current task.
 
-The `task-plans` skill takes its quality bar from `Development Rules`. For this repository, every plan also includes: every path, command, and link is verified to exist, and every downstream consumer of a changed asset is named.
+The `task-plans` skill takes its quality bar from `Development Rules`. For this repository, every plan also includes: every path, command, and link is verified to exist.
 
 ## Reasoning & Pushback
 
@@ -79,25 +76,24 @@ Applies to everything: chat replies, standards, templates, skills, and `task-pla
 
 ## Commands
 
-This repository has no package manifest, so there is no build or typecheck. Markdown lint, GitHub Actions lint, the tests for the skill scripts, and `plans.mjs check` are the automated gates and run in CI.
+This repository has no package manifest, so there is no build or typecheck. Markdown lint, GitHub Actions lint, the tests, and `plans.mjs check` are the automated gates and run in CI.
 
 ```sh
 npx markdownlint-cli2 "<the files you changed>"
 actionlint
-node --test engineering-standards/local-llm/ask.test.mjs
-node --test engineering-standards/task-plans/*.test.mjs
+node --test tests/*/*.test.mjs
 node skills/task-plans/scripts/plans.mjs check
 ```
 
 The board is not a gate and an agent never runs it: `node skills/task-plans/scripts/board.mjs` serves the same board as a local web page for a person.
 
-Lint the Markdown files you changed, not the whole repository. `actionlint` checks every workflow in `.github/workflows/`. The `node --test` commands run the tests for the scripts that ship inside skills, and need Node 18 or newer. `plans.mjs check` checks this repository's own artifacts. [`.markdownlint.jsonc`](.markdownlint.jsonc) disables the rules this repository breaks by design, with the reason recorded in the file. `profile/README.md` suppresses its intentional inline HTML and emphasis-as-heading rules locally. Never reformat `skills/` to satisfy a lint rule outside a substantive change to that skill.
+Lint the Markdown files you changed, not the whole repository. `actionlint` checks every workflow in `.github/workflows/`. `node --test` runs the tests for the skill scripts and for the template check, and needs Node 18 or newer. `plans.mjs check` checks this repository's own artifacts. [`.markdownlint.jsonc`](.markdownlint.jsonc) disables the rules this repository breaks by design, with the reason recorded in the file. `profile/README.md` suppresses its intentional inline HTML and emphasis-as-heading rules locally.
 
 Before finishing a change to a shipped asset, verify by hand:
 
 - Every relative link in a file you touched resolves.
 - No file still references a path you renamed: `grep -rn "<old path>" --include='*.md' --include='*.yml' .`
-- A change to `adoption/templates/AGENTS-template.md` is reflected in `.github/workflows/agents-md-check.yml`, `adoption/templates/AGENTS-init.md`, and `engineering-standards/adoption/prompts.md`.
+- A change to `adoption/AGENTS-template.md` is reflected in `.github/workflows/standards.yml`, `adoption/AGENTS-init.md`, and `prompt-library/adoption.md`.
 
 ## Git
 
@@ -107,5 +103,3 @@ Before finishing a change to a shipped asset, verify by hand:
 - **Branch**: `type/short-description` — for example `docs/agents-md-template-rename`.
 - **Commit and PR title**: `type(scope): description` — for example `docs(templates): rename AGENTS.md to AGENTS-template.md`.
 - **Types**: `feat`, `fix`, `chore`, `refactor`, `docs`.
-
-A commit that changes `skills/` or a reusable workflow states the downstream effect in its body, because consumers pick it up automatically.

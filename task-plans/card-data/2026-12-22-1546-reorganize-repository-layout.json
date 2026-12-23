@@ -1,0 +1,35 @@
+{
+  "owner": "Copilot (Copilot SDK in VS Code)",
+  "moves": [
+    {
+      "at": "2026-12-22 15:46",
+      "to": "doing",
+      "by": "Copilot (Copilot SDK in VS Code)"
+    },
+    {
+      "at": "2026-12-22 15:55",
+      "from": "doing",
+      "to": "review",
+      "by": "Copilot (Copilot SDK in VS Code)"
+    },
+    {
+      "at": "2026-12-22 16:17",
+      "from": "review",
+      "to": "doing",
+      "by": "Copilot (Copilot SDK in VS Code)"
+    },
+    {
+      "at": "2026-12-22 16:25",
+      "from": "doing",
+      "to": "review",
+      "by": "Copilot (Copilot SDK in VS Code)"
+    },
+    {
+      "at": "2026-12-23 04:29",
+      "from": "review",
+      "to": "done",
+      "by": "reviewer-3",
+      "session": "e0bed28b-34d9-4fd3-adf7-82de5faf561b"
+    }
+  ]
+}
